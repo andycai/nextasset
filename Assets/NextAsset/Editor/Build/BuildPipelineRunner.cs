@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+using NextAsset.Editor.Collector;
+using NextAsset.Utility;
+
+namespace NextAsset.Editor.Build
+{
+    /// <summary>一个包体产物：包名、文件路径、内容哈希与字节数。</summary>
+    public sealed class BundleArtifact
+    {
+        public BundleArtifact(string bundleName, string filePath, string hash, long size)
+        {
+            BundleName = bundleName ?? throw new ArgumentNullException(nameof(bundleName));
+            FilePath = filePath ?? string.Empty;
+            Hash = hash ?? string.Empty;
+            Size = size;
+        }
+
+        public string BundleName { get; }
+
+        public string FilePath { get; }
+
+        public string Hash { get; }
+
+        public long Size { get; }
+    }
+
+    /// <summary>构建结论：成功标志、错误描述与全部包体产物。</summary>
+    public sealed class BuildOutput
+    {
+        public bool Success { get; set; }
+
+        public string ErrorMessage { get; set; } = string.Empty;
+
+        public List<BundleArtifact> Bundles { get; } = new List<BundleArtifact>();
+    }
+
+    /// <summary>包体写出抽象：真实构建用可脚本化构建管线，测试用确定性桩。</summary>
+    public interface IBundlePayloadWriter
+    {
+        BundleArtifact Write(string bundleName, IReadOnlyList<string> assetPaths, string outputDirectory);
+    }
+
+    /// <summary>构建管线执行：按收集结果的包划分逐个写出包体，任一步失败即整体失败。</summary>
+    public sealed class BuildPipelineRunner
+    {
+        public BuildOutput Run(CollectResult collect, string outputDirectory, IBundlePayloadWriter writer)
+        {
+            var output = new BuildOutput();
+            if (collect == null)
+            {
+                output.ErrorMessage = "收集结果为空";
+                return output;
+            }
+
+            if (!collect.Success)
+            {
+                output.ErrorMessage = "收集未成功，拒绝构建: " + collect.ErrorMessage;
+                return output;
+            }
+
+            if (writer == null)
+            {
+                output.ErrorMessage = "缺少包体写出实现";
+                return output;
+            }
+
+            if (string.IsNullOrEmpty(outputDirectory))
+            {
+                output.ErrorMessage = "输出目录为空";
+                return output;
+            }
+
+            try
+            {
+                for (int i = 0; i < collect.Bundles.Count; i++)
+                {
+                    CollectedBundle bundle = collect.Bundles[i];
+                    BundleArtifact artifact = writer.Write(bundle.BundleName, bundle.AssetPaths, outputDirectory);
+                    if (artifact == null)
+                    {
+                        output.Bundles.Clear();
+                        output.ErrorMessage = "包体写出未返回产物: " + bundle.BundleName;
+                        return output;
+                    }
+
+                    output.Bundles.Add(artifact);
+                }
+            }
+            catch (Exception exception)
+            {
+                output.Bundles.Clear();
+                output.ErrorMessage = "构建失败: " + exception.Message;
+                return output;
+            }
+
+            output.Success = true;
+            return output;
+        }
+
+        /// <summary>一次完整构建的结论：收集、包体、真机/模拟清单、版本记录、包哈希与两份人类可读报告。</summary>
+        public sealed class BuildRunResult
+        {
+            public CollectResult Collect { get; set; }
+
+            public BuildOutput Build { get; set; }
+
+            public string RedundancyReportPath { get; set; } = string.Empty;
+
+            public string CriticalBudgetReportPath { get; set; } = string.Empty;
+
+            public bool Success => Build != null && Build.Success;
+
+            public string ErrorMessage => Build != null ? Build.ErrorMessage : "构建未执行";
+        }
+
+        public const string RedundancyReportFileName = "redundancy-report.txt";
+
+        public const string CriticalBudgetReportFileName = "critical-budget-report.txt";
+
+        /// <summary>收集、打包、写出运行期产物与两份报告；任一步失败即短路并返回失败结论。</summary>
+        public BuildRunResult RunFull(
+            CollectorConfig config,
+            CollectorContext context,
+            string outputDirectory,
+            IBundlePayloadWriter writer,
+            NextLogger logger = null)
+        {
+            var run = new BuildRunResult();
+            run.Collect = CollectorRunner.Run(config, context);
+            if (!run.Collect.Success)
+            {
+                run.Build = new BuildOutput { ErrorMessage = "收集失败: " + run.Collect.ErrorMessage };
+                return run;
+            }
+
+            run.Build = Run(run.Collect, outputDirectory, writer);
+            if (!run.Build.Success)
+            {
+                return run;
+            }
+
+            ManifestWriter.WriteRuntimeArtifacts(run.Collect, run.Build, outputDirectory, config.name, "1.0.0");
+
+            RedundancyReport redundancy = RedundancyReporter.Generate(run.Collect);
+            run.RedundancyReportPath = System.IO.Path.Combine(outputDirectory, RedundancyReportFileName);
+            redundancy.Write(run.RedundancyReportPath);
+
+            CriticalBudgetReport budget = CriticalBudgetReporter.Analyze(run.Collect, config, context.Source, logger);
+            run.CriticalBudgetReportPath = System.IO.Path.Combine(outputDirectory, CriticalBudgetReportFileName);
+            budget.Write(run.CriticalBudgetReportPath);
+            return run;
+        }
+    }
+}

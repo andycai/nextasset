@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NextAsset.Editor.Collector;
+using NextAsset.Manifest;
+using NextAsset.Utility;
+
+namespace NextAsset.Editor.Build
+{
+    /// <summary>编辑器模拟清单：真机清单模型 + 资源工程路径与资源标识。</summary>
+    public sealed class SimulateManifest
+    {
+        public SimulateManifest(
+            PackageManifest baseManifest,
+            IReadOnlyDictionary<string, string> projectPathsByAddress,
+            IReadOnlyDictionary<string, string> identifiersByAddress)
+        {
+            BaseManifest = baseManifest ?? throw new ArgumentNullException(nameof(baseManifest));
+            ProjectPathsByAddress = projectPathsByAddress ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            IdentifiersByAddress = identifiersByAddress ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        public PackageManifest BaseManifest { get; }
+
+        public IReadOnlyDictionary<string, string> ProjectPathsByAddress { get; }
+
+        public IReadOnlyDictionary<string, string> IdentifiersByAddress { get; }
+    }
+
+    /// <summary>模拟清单序列化：复用真机清单序列化器作为基础段，尾部追加工程路径与标识表。</summary>
+    public static class SimulateManifestSerializer
+    {
+        public const int Magic = 0x4E41534D;
+
+        public const int FormatVersion = 1;
+
+        public static byte[] ToBytes(SimulateManifest manifest)
+        {
+            if (manifest == null)
+            {
+                throw new ArgumentNullException(nameof(manifest));
+            }
+
+            byte[] baseBytes = ManifestSerializer.ToBytes(manifest.BaseManifest);
+            var writer = new BufferWriter();
+            writer.WriteInt32(Magic);
+            writer.WriteInt32(FormatVersion);
+            writer.WriteBytes(baseBytes);
+            WriteMap(writer, manifest.ProjectPathsByAddress);
+            WriteMap(writer, manifest.IdentifiersByAddress);
+            return writer.ToArray();
+        }
+
+        public static bool TryFromBytes(byte[] data, out SimulateManifest manifest, out string error)
+        {
+            manifest = null;
+            if (data == null)
+            {
+                error = "模拟清单字节序列为空";
+                return false;
+            }
+
+            var reader = new BufferReader(data);
+            if (!reader.TryReadInt32(out int magic) || magic != Magic)
+            {
+                error = "模拟清单魔数不正确";
+                return false;
+            }
+
+            if (!reader.TryReadInt32(out int formatVersion) || formatVersion != FormatVersion)
+            {
+                error = "不支持的模拟清单格式版本 " + formatVersion;
+                return false;
+            }
+
+            if (!reader.TryReadBytes(out byte[] baseBytes))
+            {
+                error = "模拟清单缺少基础清单：" + reader.Error;
+                return false;
+            }
+
+            if (!ManifestDeserializer.TryRead(baseBytes, ManifestReadOptions.Default, out PackageManifest baseManifest, out string baseError))
+            {
+                error = "模拟清单基础段读取失败：" + baseError;
+                return false;
+            }
+
+            if (!TryReadMap(reader, out Dictionary<string, string> projectPaths)
+                || !TryReadMap(reader, out Dictionary<string, string> identifiers))
+            {
+                error = "模拟清单附加字段读取失败：" + reader.Error;
+                return false;
+            }
+
+            manifest = new SimulateManifest(baseManifest, projectPaths, identifiers);
+            error = string.Empty;
+            return true;
+        }
+
+        private static void WriteMap(BufferWriter writer, IReadOnlyDictionary<string, string> map)
+        {
+            var keys = new List<string>();
+            if (map != null)
+            {
+                keys.AddRange(map.Keys);
+            }
+
+            keys.Sort(StringComparer.Ordinal);
+            writer.WriteInt32(keys.Count);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                writer.WriteString(keys[i]);
+                writer.WriteString(map[keys[i]] ?? string.Empty);
+            }
+        }
+
+        private static bool TryReadMap(BufferReader reader, out Dictionary<string, string> map)
+        {
+            map = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!reader.TryReadInt32(out int count) || count < 0 || count > reader.Remaining)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!reader.TryReadString(out string key) || !reader.TryReadString(out string value))
+                {
+                    return false;
+                }
+
+                map[key] = value;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>清单写出：真机清单、模拟清单、版本记录与包哈希文件。</summary>
+    public static class ManifestWriter
+    {
+        public const string ManifestFileName = "manifest.bytes";
+
+        public const string SimulateManifestFileName = "simulate-manifest.bytes";
+
+        public const string VersionFileName = "version.txt";
+
+        public const string HashExtension = ".hash";
+
+        /// <summary>由收集结果与包体产物构造真机清单；不含资源工程路径。</summary>
+        public static PackageManifest BuildManifest(
+            CollectResult collect,
+            BuildOutput build,
+            string packageName,
+            string packageVersion)
+        {
+            if (collect == null)
+            {
+                throw new ArgumentNullException(nameof(collect));
+            }
+
+            if (build == null)
+            {
+                throw new ArgumentNullException(nameof(build));
+            }
+
+            var bundleIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
+            var bundleEntries = new List<BundleEntry>();
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                CollectedBundle bundle = collect.Bundles[i];
+                BundleArtifact artifact = FindArtifact(build, bundle.BundleName);
+                string[] addresses = AddressesOf(collect, bundle);
+                bundleIndexByName[bundle.BundleName] = bundleEntries.Count;
+                bundleEntries.Add(new BundleEntry(
+                    bundle.BundleName,
+                    artifact != null ? artifact.Hash : string.Empty,
+                    artifact != null ? artifact.Size : 0L,
+                    addresses,
+                    bundle.Tags));
+            }
+
+            var assetEntries = new List<AssetEntry>();
+            for (int i = 0; i < collect.Assets.Count; i++)
+            {
+                string path = collect.Assets[i];
+                if (!collect.AddressByPath.TryGetValue(path, out string address))
+                {
+                    continue;
+                }
+
+                string bundleName = FindBundleNameOf(collect, path);
+                if (bundleName == null || !bundleIndexByName.TryGetValue(bundleName, out int bundleIndex))
+                {
+                    continue;
+                }
+
+                assetEntries.Add(new AssetEntry(
+                    address,
+                    bundleIndex,
+                    GetAssetName(path),
+                    DependencyBundleIndices(collect, path, bundleIndexByName)));
+            }
+
+            return new PackageManifest(
+                PackageManifest.CurrentFormatVersion,
+                packageName,
+                packageVersion,
+                assetEntries.ToArray(),
+                bundleEntries.ToArray());
+        }
+
+        /// <summary>由同一收集结果构造模拟清单，额外填充资源工程路径与资源标识。</summary>
+        public static SimulateManifest BuildSimulateManifest(CollectResult collect, PackageManifest manifest)
+        {
+            if (collect == null)
+            {
+                throw new ArgumentNullException(nameof(collect));
+            }
+
+            if (manifest == null)
+            {
+                throw new ArgumentNullException(nameof(manifest));
+            }
+
+            var addressToPath = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> pair in collect.AddressByPath)
+            {
+                addressToPath[pair.Value] = pair.Key;
+            }
+
+            var projectPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+            var identifiers = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < manifest.Assets.Length; i++)
+            {
+                string address = manifest.Assets[i].Address;
+                if (addressToPath.TryGetValue(address, out string path))
+                {
+                    projectPaths[address] = path;
+                    identifiers[address] = path;
+                }
+            }
+
+            return new SimulateManifest(manifest, projectPaths, identifiers);
+        }
+
+        private static BundleArtifact FindArtifact(BuildOutput build, string bundleName)
+        {
+            for (int i = 0; i < build.Bundles.Count; i++)
+            {
+                if (string.Equals(build.Bundles[i].BundleName, bundleName, StringComparison.Ordinal))
+                {
+                    return build.Bundles[i];
+                }
+            }
+
+            return null;
+        }
+
+        private static string[] AddressesOf(CollectResult collect, CollectedBundle bundle)
+        {
+            var addresses = new List<string>();
+            for (int i = 0; i < bundle.AssetPaths.Count; i++)
+            {
+                if (collect.AddressByPath.TryGetValue(bundle.AssetPaths[i], out string address) && !addresses.Contains(address))
+                {
+                    addresses.Add(address);
+                }
+            }
+
+            addresses.Sort(StringComparer.Ordinal);
+            return addresses.ToArray();
+        }
+
+        private static string FindBundleNameOf(CollectResult collect, string assetPath)
+        {
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                if (collect.Bundles[i].AssetPaths.Contains(assetPath))
+                {
+                    return collect.Bundles[i].BundleName;
+                }
+            }
+
+            return null;
+        }
+
+        private static int[] DependencyBundleIndices(
+            CollectResult collect,
+            string assetPath,
+            Dictionary<string, int> bundleIndexByName)
+        {
+            if (!collect.DependenciesByPath.TryGetValue(assetPath, out string[] dependencies) || dependencies == null)
+            {
+                return Array.Empty<int>();
+            }
+
+            var indices = new List<int>();
+            for (int i = 0; i < dependencies.Length; i++)
+            {
+                string bundleName = FindBundleNameOf(collect, dependencies[i]);
+                if (bundleName != null
+                    && bundleIndexByName.TryGetValue(bundleName, out int index)
+                    && !indices.Contains(index))
+                {
+                    indices.Add(index);
+                }
+            }
+
+            indices.Sort();
+            return indices.ToArray();
+        }
+
+        private static string GetAssetName(string assetPath)
+        {
+            int slash = assetPath.LastIndexOf('/');
+            return slash >= 0 ? assetPath.Substring(slash + 1) : assetPath;
+        }
+
+        /// <summary>写出真机清单、版本记录与全部包哈希文件；构建失败时拒绝写出。</summary>
+        public static void WriteRuntimeArtifacts(
+            CollectResult collect,
+            BuildOutput build,
+            string outputDirectory,
+            string packageName,
+            string packageVersion)
+        {
+            if (collect == null || !collect.Success)
+            {
+                throw new InvalidOperationException("收集未成功，拒绝写出运行期产物");
+            }
+
+            if (build == null || !build.Success)
+            {
+                throw new InvalidOperationException(
+                    "构建未成功，拒绝写出运行期产物: " + (build != null ? build.ErrorMessage : "构建结果为空"));
+            }
+
+            if (string.IsNullOrEmpty(outputDirectory))
+            {
+                throw new ArgumentException("输出目录不得为空", nameof(outputDirectory));
+            }
+
+            if (!Directory.Exists(outputDirectory))
+            {
+                Directory.CreateDirectory(outputDirectory);
+            }
+
+            PackageManifest manifest = BuildManifest(collect, build, packageName, packageVersion);
+            File.WriteAllBytes(Path.Combine(outputDirectory, ManifestFileName), ManifestSerializer.ToBytes(manifest));
+            File.WriteAllBytes(Path.Combine(outputDirectory, SimulateManifestFileName), SimulateManifestSerializer.ToBytes(BuildSimulateManifest(collect, manifest)));
+
+            PackageVersionFile.WriteVersion(Path.Combine(outputDirectory, VersionFileName), packageVersion);
+            for (int i = 0; i < build.Bundles.Count; i++)
+            {
+                BundleArtifact artifact = build.Bundles[i];
+                PackageVersionFile.WriteHash(
+                    Path.Combine(outputDirectory, SanitizeFileName(artifact.BundleName) + HashExtension),
+                    artifact.Hash);
+            }
+        }
+
+        /// <summary>把包名转为安全的文件名片段。</summary>
+        public static string SanitizeFileName(string bundleName)
+        {
+            if (string.IsNullOrEmpty(bundleName))
+            {
+                return "bundle";
+            }
+
+            return bundleName.Replace('/', '_').Replace('\\', '_');
+        }
+    }
+}

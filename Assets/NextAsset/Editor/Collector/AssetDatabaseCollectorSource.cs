@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NextAsset.Utility;
+using UnityEditor;
+
+namespace NextAsset.Editor.Collector
+{
+    /// <summary>基于 AssetDatabase 的收集资源来源：工程内实际资源与依赖。</summary>
+    public sealed class AssetDatabaseCollectorSource : ICollectorAssetSource
+    {
+        private readonly string m_ProjectRoot;
+
+        public AssetDatabaseCollectorSource(string projectRoot)
+        {
+            m_ProjectRoot = projectRoot ?? string.Empty;
+        }
+
+        public IReadOnlyList<string> FindAssets(string folderOrPattern)
+        {
+            var result = new List<string>();
+            string root = CollectorRule.GetCollectRoot(folderOrPattern);
+            if (string.IsNullOrEmpty(root) || !root.StartsWith("Assets", StringComparison.Ordinal))
+            {
+                root = "Assets";
+            }
+
+            string[] guids = AssetDatabase.FindAssets(string.Empty, new[] { root });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (string.IsNullOrEmpty(path) || AssetDatabase.IsValidFolder(path))
+                {
+                    continue;
+                }
+
+                string normalized = PathUtility.Normalize(path);
+                bool matches = string.Equals(normalized, folderOrPattern, StringComparison.Ordinal)
+                    || normalized.StartsWith(root + "/", StringComparison.Ordinal)
+                    || CollectorRule.MatchesPattern(normalized, folderOrPattern);
+                if (matches)
+                {
+                    result.Add(normalized);
+                }
+            }
+
+            result.Sort(StringComparer.Ordinal);
+            return result;
+        }
+
+        public IReadOnlyList<string> GetDependencies(string assetPath)
+        {
+            var result = new List<string>();
+            // 只取直接依赖：闭包展开由 DependencyCollector 递归完成，避免把传递依赖误记为直接依赖。
+            string[] dependencies = AssetDatabase.GetDependencies(assetPath, false);
+            for (int i = 0; i < dependencies.Length; i++)
+            {
+                string dependency = PathUtility.Normalize(dependencies[i]);
+                if (!string.IsNullOrEmpty(dependency)
+                    && !string.Equals(dependency, assetPath, StringComparison.Ordinal))
+                {
+                    result.Add(dependency);
+                }
+            }
+
+            return result;
+        }
+
+        public bool Exists(string assetPath)
+        {
+            return File.Exists(ResolvePath(assetPath));
+        }
+
+        public long GetFileSize(string assetPath)
+        {
+            var info = new FileInfo(ResolvePath(assetPath));
+            return info.Exists ? info.Length : 0L;
+        }
+
+        public long GetLastWriteTimeUtcTicks(string assetPath)
+        {
+            var info = new FileInfo(ResolvePath(assetPath));
+            return info.Exists ? info.LastWriteTimeUtc.Ticks : 0L;
+        }
+
+        private string ResolvePath(string assetPath)
+        {
+            return Path.Combine(m_ProjectRoot, PathUtility.Normalize(assetPath));
+        }
+    }
+}
