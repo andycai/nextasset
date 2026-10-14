@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-download-system
-version: 1
+version: 2
 status: approved
-approved_at: 2026-10-14T12:50:08Z
+approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-download-system-frd.md
 frd_version: 1
 depends_on:
@@ -15,8 +15,8 @@ allowed_paths:
   - Assets/NextAsset/Tests/EditMode/Download
   - Assets/NextAsset/Tests/PlayMode/Download
 verification:
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Download -testResults "$PWD/Logs/download-editmode.xml" -logFile "$PWD/Logs/download-editmode.log" -quit`
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform PlayMode -testFilter NextAsset.Download.Smoke -testResults "$PWD/Logs/download-playmode.xml" -logFile "$PWD/Logs/download-playmode.log" -quit`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Download -testResults "$PWD/Logs/download-editmode.xml" -logFile "$PWD/Logs/download-editmode.log"`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform PlayMode -testFilter NextAsset.Download.Smoke -testResults "$PWD/Logs/download-playmode.xml" -logFile "$PWD/Logs/download-playmode.log"`
 ---
 
 # 设计：DownloadSystem（下载调度、更新流程与优先级准入）
@@ -122,6 +122,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Runtime/Download`、`Assets/NextAsset/Tests/EditMode/Download`、`Assets/NextAsset/Tests/PlayMode/Download`
 - `depends_on`：`nextasset-foundation`、`nextasset-manifest`、`nextasset-file-access`
 - `verification`：VS6E 运行下载的 EditMode 测试；VS6P 运行下载的 PlayMode 冒烟测试（本地静态服务）。
+- 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
 

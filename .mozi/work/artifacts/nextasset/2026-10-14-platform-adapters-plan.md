@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-platform-adapters
-version: 1
+version: 2
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-platform-adapters-design.md
-design_version: 1
+design_version: 2
 ---
 
 # 计划：PlatformAdapters（平台适配：微信、抖音、WebGL）

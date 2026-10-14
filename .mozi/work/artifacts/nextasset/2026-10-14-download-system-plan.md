@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-download-system
-version: 1
+version: 2
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-download-system-design.md
-design_version: 1
+design_version: 2
 ---
 
 # 计划：DownloadSystem（下载调度、更新流程与优先级准入）

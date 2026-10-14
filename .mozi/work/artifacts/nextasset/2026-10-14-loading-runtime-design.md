@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-loading-runtime
-version: 1
+version: 2
 status: approved
-approved_at: 2026-10-14T12:50:08Z
+approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-loading-runtime-frd.md
 frd_version: 1
 depends_on:
@@ -17,8 +17,8 @@ allowed_paths:
   - Assets/NextAsset/Tests/EditMode/Loading
   - Assets/NextAsset/Tests/PlayMode/Loading
 verification:
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Loading -testResults "$PWD/Logs/loading-editmode.xml" -logFile "$PWD/Logs/loading-editmode.log" -quit`
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform PlayMode -testFilter NextAsset.Loading.Smoke -testResults "$PWD/Logs/loading-playmode.xml" -logFile "$PWD/Logs/loading-playmode.log" -quit`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Loading -testResults "$PWD/Logs/loading-editmode.xml" -logFile "$PWD/Logs/loading-editmode.log"`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform PlayMode -testFilter NextAsset.Loading.Smoke -testResults "$PWD/Logs/loading-playmode.xml" -logFile "$PWD/Logs/loading-playmode.log"`
 ---
 
 # 设计：LoadingRuntime（包缓存、句柄、加载 API 与运行模式）
@@ -136,6 +136,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Runtime/Loading`、`Assets/NextAsset/Runtime/Package`、`Assets/NextAsset/Tests/EditMode/Loading`、`Assets/NextAsset/Tests/PlayMode/Loading`
 - `depends_on`：`nextasset-foundation`、`nextasset-manifest`、`nextasset-file-access`、`nextasset-build-toolchain`
 - `verification`：VS5E 运行加载的 EditMode 测试；VS5P 运行加载的 PlayMode 冒烟测试。
+- 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
 

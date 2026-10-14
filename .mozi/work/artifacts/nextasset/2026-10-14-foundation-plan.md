@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-foundation
-version: 1
+version: 2
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-foundation-design.md
-design_version: 1
+design_version: 2
 ---
 
 # 计划：Foundation（异步操作框架与基础工具）

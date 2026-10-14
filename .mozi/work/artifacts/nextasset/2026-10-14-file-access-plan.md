@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-file-access
-version: 1
+version: 2
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-file-access-design.md
-design_version: 1
+design_version: 2
 ---
 
 # 计划：FileAccess（统一文件访问层与包解密挂载点）

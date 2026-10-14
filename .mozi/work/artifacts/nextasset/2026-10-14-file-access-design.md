@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-file-access
-version: 1
+version: 2
 status: approved
-approved_at: 2026-10-14T12:50:08Z
+approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-file-access-frd.md
 frd_version: 1
 depends_on:
@@ -12,7 +12,7 @@ allowed_paths:
   - Assets/NextAsset/Runtime/FileAccess
   - Assets/NextAsset/Tests/EditMode/FileAccess
 verification:
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.FileAccess -testResults "$PWD/Logs/fileaccess-editmode.xml" -logFile "$PWD/Logs/fileaccess-editmode.log" -quit`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.FileAccess -testResults "$PWD/Logs/fileaccess-editmode.xml" -logFile "$PWD/Logs/fileaccess-editmode.log"`
 ---
 
 # 设计：FileAccess（统一文件访问层与包解密挂载点）
@@ -109,6 +109,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Runtime/FileAccess`、`Assets/NextAsset/Tests/EditMode/FileAccess`
 - `depends_on`：`nextasset-foundation`
 - `verification`：VS3 运行 FileAccess 的 EditMode 测试。
+- 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
 

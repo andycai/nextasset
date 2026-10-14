@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-platform-adapters
-version: 1
+version: 2
 status: approved
-approved_at: 2026-10-14T12:50:08Z
+approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-platform-adapters-frd.md
 frd_version: 1
 depends_on:
@@ -13,7 +13,7 @@ allowed_paths:
   - Assets/NextAsset/Runtime/Platforms
   - Assets/NextAsset/Tests/EditMode/Platforms
 verification:
-  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Platforms -testResults "$PWD/Logs/platforms-editmode.xml" -logFile "$PWD/Logs/platforms-editmode.log" -quit`
+  - `"/Applications/Unity/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testFilter NextAsset.Platforms -testResults "$PWD/Logs/platforms-editmode.xml" -logFile "$PWD/Logs/platforms-editmode.log"`
 ---
 
 # 设计：PlatformAdapters（平台适配：微信、抖音、WebGL）
@@ -89,6 +89,7 @@ WebGL 桥接的存在性判断与读取依赖浏览器缓存与远端，写入�
 - `allowed_paths`：`Assets/NextAsset/Runtime/Platforms`、`Assets/NextAsset/Tests/EditMode/Platforms`
 - `depends_on`：`nextasset-file-access`、`nextasset-download-system`
 - `verification`：VS7 运行平台桥接的 EditMode 测试（默认桥接与选择逻辑）；平台真机行为为人工验证项。
+- 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
 
