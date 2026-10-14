@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-manifest
-version: 2
+version: 3
 status: approved
-approved_at: 2026-10-14T13:49:01Z
+approved_at: 2026-10-14T14:08:25Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-manifest-frd.md
 frd_version: 1
 depends_on:
@@ -63,6 +63,7 @@ verification:
 资源条目字段：寻址键、所属包下标、包内加载名、依赖包下标数组。
 
 包条目字段：包名、文件哈希、文件大小、包内主资源寻址键数组、标签数组。
+- 包产物文件名由包名派生：构建期以包名作为产物文件名写出，不附加扩展名；运行时与下载均以包名定位包文件。因此「文件名」不是清单中的独立字段，而是已存储的包名的确定性函数，满足 FRD REQ-2 对包文件名可被描述的要求。
 
 清单不包含构建时间、构建机信息等非运行期必需字段。
 
@@ -123,6 +124,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Runtime/Manifest`、`Assets/NextAsset/Tests/EditMode/Manifest`
 - `depends_on`：`nextasset-foundation`
 - `verification`：VS2 运行 Manifest 的 EditMode 测试。
+- 版本 3 变更：显式规定包产物文件名等于包名（不含扩展名），清单不再需要独立的「文件名」字段；本切片与下载、加载切片共用这一约定。
 - 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
