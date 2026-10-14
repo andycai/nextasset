@@ -1,0 +1,513 @@
+using System;
+using System.Collections.Generic;
+using NextAsset.FileAccess;
+
+namespace NextAsset.Download
+{
+    /// <summary>下载任务状态：等待、传输中、校验中、写入中、成功、失败、已取消、已暂停。</summary>
+    public enum EDownloadTaskState
+    {
+        Waiting = 0,
+        Transferring = 1,
+        Verifying = 2,
+        Writing = 3,
+        Succeeded = 4,
+        Failed = 5,
+        Cancelled = 6,
+        Paused = 7,
+    }
+
+    /// <summary>单个包文件的下载请求：包名（同时作为落盘文件名）、远端地址、期望哈希与期望大小。</summary>
+    public readonly struct DownloadRequest
+    {
+        public string BundleName { get; }
+
+        public string Url { get; }
+
+        public string FileHash { get; }
+
+        /// <summary>清单记录的整文件大小；未知时为负数。</summary>
+        public long FileSize { get; }
+
+        public DownloadRequest(string bundleName, string url, string fileHash, long fileSize)
+        {
+            BundleName = string.IsNullOrEmpty(bundleName) ? throw new ArgumentException("包名不得为空", nameof(bundleName)) : bundleName;
+            Url = url ?? throw new ArgumentNullException(nameof(url));
+            FileHash = fileHash ?? string.Empty;
+            FileSize = fileSize;
+        }
+    }
+
+    /// <summary>
+    /// 单文件传输任务：持有一次文件传输的完整生命周期（请求、进度、校验、写盘、重试与续传）。
+    /// 续传状态只存在内存与本任务的临时文件里，不读取任何既有残留临时文件；应用重启后从零开始。
+    /// </summary>
+    public sealed class DownloadTask
+    {
+        private readonly DownloadRequest m_Request;
+        private readonly DownloadSettings m_Settings;
+        private readonly IDownloadBackend m_Backend;
+        private readonly IFileAccess m_Writable;
+        private readonly Func<double> m_TimeProvider;
+        private readonly Dictionary<string, int> m_RequesterCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> m_RequesterPriorities = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly int m_BasePriority;
+        private readonly double m_EnqueueTime;
+
+        /// <summary>已下载内容的完整镜像（始终从文件起点开始），校验与落盘都以它为准。</summary>
+        private byte[] m_Content = Array.Empty<byte>();
+        private string m_RequestId;
+        private string m_Error = string.Empty;
+        private EDownloadTaskState m_State = EDownloadTaskState.Waiting;
+        private long m_TotalBytes;
+        private long m_DownloadedBytes;
+        private int m_RetryAttempts;
+        private double m_NextStartTime;
+        private bool m_StaleArtifactsCleaned;
+
+        public DownloadTask(
+            DownloadRequest request,
+            DownloadSettings settings,
+            IDownloadBackend backend,
+            IFileAccess writable,
+            Func<double> timeProvider = null,
+            int basePriority = 0)
+        {
+            if (settings == null)
+            {
+                throw new ArgumentNullException(nameof(settings));
+            }
+
+            if (backend == null)
+            {
+                throw new ArgumentNullException(nameof(backend));
+            }
+
+            if (writable == null)
+            {
+                throw new ArgumentNullException(nameof(writable));
+            }
+
+            m_Request = request;
+            m_Settings = settings;
+            m_Backend = backend;
+            m_Writable = writable;
+            m_TimeProvider = timeProvider ?? DefaultTime;
+            m_BasePriority = basePriority;
+            m_EnqueueTime = m_TimeProvider();
+            m_TotalBytes = request.FileSize;
+        }
+
+        public string BundleName => m_Request.BundleName;
+
+        /// <summary>包产物文件名等于包名，不附加扩展名（与 manifest 切片约定一致）。</summary>
+        public string FileName => m_Request.BundleName;
+
+        public string Url => m_Request.Url;
+
+        /// <summary>最终落盘路径。</summary>
+        public string TargetPath => m_Request.BundleName;
+
+        /// <summary>传输期间的内存镜像临时文件路径；只在传输中出现，完成、失败与取消后清理。</summary>
+        public string TempPath => m_Request.BundleName + ".downloading";
+
+        public long TotalBytes => m_TotalBytes;
+
+        /// <summary>已下载字节数的高水位：只在取得新字节时上升，取消释放内存后仍可用于统计。</summary>
+        public long DownloadedBytes => m_DownloadedBytes;
+
+        public float Progress
+        {
+            get
+            {
+                if (m_TotalBytes <= 0)
+                {
+                    return 0f;
+                }
+
+                double value = (double)m_Content.Length / m_TotalBytes;
+                return value >= 1.0 ? 1f : (float)value;
+            }
+        }
+
+        public EDownloadTaskState State => m_State;
+
+        public string Error => m_Error;
+
+        public bool IsTerminal => m_State == EDownloadTaskState.Succeeded
+            || m_State == EDownloadTaskState.Failed
+            || m_State == EDownloadTaskState.Cancelled;
+
+        /// <summary>有效优先级：任务自身基础优先级与全部请求者优先级的最大值。</summary>
+        public int EffectivePriority
+        {
+            get
+            {
+                int priority = m_BasePriority;
+                foreach (KeyValuePair<string, int> pair in m_RequesterPriorities)
+                {
+                    if (pair.Value > priority)
+                    {
+                        priority = pair.Value;
+                    }
+                }
+
+                return priority;
+            }
+        }
+
+        public int RequesterCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (KeyValuePair<string, int> pair in m_RequesterCounts)
+                {
+                    count += pair.Value;
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>重试已用次数；首次请求不计入。</summary>
+        public int RetryAttempts => m_RetryAttempts;
+
+        public void AddRequester(string requesterId, int priority)
+        {
+            if (string.IsNullOrEmpty(requesterId))
+            {
+                throw new ArgumentException("请求者标识不得为空", nameof(requesterId));
+            }
+
+            m_RequesterCounts.TryGetValue(requesterId, out int count);
+            m_RequesterCounts[requesterId] = count + 1;
+            m_RequesterPriorities.TryGetValue(requesterId, out int existing);
+            m_RequesterPriorities[requesterId] = Math.Max(existing, priority);
+        }
+
+        /// <summary>释放一次请求；请求者归零时取消任务并清理未完成产物。</summary>
+        public bool RemoveRequester(string requesterId)
+        {
+            if (string.IsNullOrEmpty(requesterId) || !m_RequesterCounts.TryGetValue(requesterId, out int count))
+            {
+                return false;
+            }
+
+            if (count <= 1)
+            {
+                m_RequesterCounts.Remove(requesterId);
+                m_RequesterPriorities.Remove(requesterId);
+            }
+            else
+            {
+                m_RequesterCounts[requesterId] = count - 1;
+            }
+
+            if (RequesterCount == 0 && !IsTerminal)
+            {
+                Cancel();
+                m_Error = "请求者已全部释放";
+            }
+
+            return true;
+        }
+
+        /// <summary>暂停：停止继续传输并保留已下载内容；等待中的任务暂停后不会被准入。</summary>
+        public bool Pause()
+        {
+            if (m_State != EDownloadTaskState.Transferring && m_State != EDownloadTaskState.Waiting)
+            {
+                return false;
+            }
+
+            DetachRequest();
+            m_State = EDownloadTaskState.Paused;
+            m_Error = string.Empty;
+            return true;
+        }
+
+        /// <summary>恢复：回到等待状态，由调度器按当前槽位重新准入，并从已下载位置继续。</summary>
+        public bool Resume()
+        {
+            if (m_State != EDownloadTaskState.Paused)
+            {
+                return false;
+            }
+
+            m_State = EDownloadTaskState.Waiting;
+            m_NextStartTime = m_TimeProvider();
+            return true;
+        }
+
+        /// <summary>取消：终止传输并清理未完成产物；目标位置不残留该文件对应的半成品。</summary>
+        public bool Cancel()
+        {
+            if (IsTerminal)
+            {
+                return false;
+            }
+
+            DetachRequest();
+            m_State = EDownloadTaskState.Cancelled;
+            m_Error = "已取消";
+            m_Content = Array.Empty<byte>();
+            DeleteFileIfExists(TempPath);
+            return true;
+        }
+
+        /// <summary>调度器准入前的判断：等待状态且退避时间已到。</summary>
+        public bool CanStart(double now)
+        {
+            return m_State == EDownloadTaskState.Waiting && now >= m_NextStartTime;
+        }
+
+        /// <summary>发起一次传输请求；重试时携带从已下载字节位置开始的字节区间请求头。</summary>
+        public void StartTransfer()
+        {
+            if (m_State != EDownloadTaskState.Waiting)
+            {
+                return;
+            }
+
+            m_State = EDownloadTaskState.Transferring;
+            m_Error = string.Empty;
+            CleanupStaleArtifacts();
+            long startOffset = m_Content.Length;
+            if (m_Backend.TryStart(m_Request.Url, startOffset, out string requestId, out string error))
+            {
+                m_RequestId = requestId;
+                return;
+            }
+
+            m_RequestId = null;
+            HandleTransferFailure(error);
+        }
+
+        /// <summary>推进一次传输；校验通过后写入目标位置，失败则按退避重试直到耗尽。</summary>
+        public void Step()
+        {
+            if (m_State != EDownloadTaskState.Transferring || m_RequestId == null)
+            {
+                return;
+            }
+
+            if (!m_Backend.TryQuery(m_RequestId, out DownloadBackendProgress progress, out string queryError))
+            {
+                m_RequestId = null;
+                HandleTransferFailure(queryError);
+                return;
+            }
+
+            ApplyProgress(progress);
+            switch (progress.Status)
+            {
+                case EDownloadBackendStatus.Pending:
+                    return;
+
+                case EDownloadBackendStatus.Failed:
+                    m_RequestId = null;
+                    HandleTransferFailure(progress.Error);
+                    return;
+
+                default:
+                    m_RequestId = null;
+                    VerifyAndPersist();
+                    return;
+            }
+        }
+
+        private void ApplyProgress(DownloadBackendProgress progress)
+        {
+            if (progress.TotalLength >= 0)
+            {
+                m_TotalBytes = progress.TotalLength;
+            }
+
+            long servedFrom = progress.ServedFromOffset;
+            byte[] data = progress.Data;
+            if (servedFrom <= 0)
+            {
+                // 服务端忽略区间请求或首次传输：整体替换，不把两次内容拼接。
+                m_Content = data;
+                TrackDownloaded();
+                return;
+            }
+
+            long prefixLength = Math.Min(m_Content.Length, servedFrom);
+            var combined = new byte[servedFrom + data.Length];
+            Array.Copy(m_Content, 0, combined, 0, (int)prefixLength);
+            Array.Copy(data, 0, combined, servedFrom, data.Length);
+            m_Content = combined;
+            TrackDownloaded();
+        }
+
+        /// <summary>更新下载字节高水位。</summary>
+        private void TrackDownloaded()
+        {
+            if (m_Content.Length > m_DownloadedBytes)
+            {
+                m_DownloadedBytes = m_Content.Length;
+            }
+        }
+
+        private void VerifyAndPersist()
+        {
+            m_State = EDownloadTaskState.Verifying;
+            byte[] content = m_Content;
+            if (m_Request.FileSize > 0 && content.Length != m_Request.FileSize)
+            {
+                Fail("文件大小不符：期望 " + m_Request.FileSize + "，实际 " + content.Length);
+                return;
+            }
+
+            string actualHash = m_Settings.HashProvider(content);
+            if (!string.IsNullOrEmpty(m_Request.FileHash)
+                && !string.Equals(actualHash, m_Request.FileHash, StringComparison.OrdinalIgnoreCase))
+            {
+                Fail("内容哈希不符：期望 " + m_Request.FileHash + "，实际 " + actualHash);
+                return;
+            }
+
+            m_State = EDownloadTaskState.Writing;
+            DeleteFileIfExists(TargetPath); // 同名文件存在时先删后写。
+            FileAccessResult write = m_Writable.WriteAllBytes(TargetPath, content);
+            if (!write.Success)
+            {
+                Fail("写入目标位置失败：" + write.Error);
+                return;
+            }
+
+            DeleteFileIfExists(TempPath);
+            m_State = EDownloadTaskState.Succeeded;
+            m_Error = string.Empty;
+        }
+
+        private void HandleTransferFailure(string error)
+        {
+            if (m_RetryAttempts < m_Settings.MaxRetries)
+            {
+                double backoff = m_Settings.BackoffSeconds[Math.Min(m_RetryAttempts, m_Settings.BackoffSeconds.Length - 1)];
+                m_RetryAttempts++;
+                m_NextStartTime = m_TimeProvider() + backoff;
+                m_State = EDownloadTaskState.Waiting;
+                m_Error = error ?? string.Empty;
+                return;
+            }
+
+            Fail("重试次数已耗尽：" + (error ?? string.Empty));
+        }
+
+        private void Fail(string error)
+        {
+            m_State = EDownloadTaskState.Failed;
+            m_Error = error ?? string.Empty;
+            DeleteFileIfExists(TempPath);
+        }
+
+        /// <summary>
+        /// 残留临时文件不作为续传依据（续传状态只在内存中），首次发起传输时清理一次，
+        /// 避免上一次运行留下的半成品影响后续下载。
+        /// </summary>
+        private void CleanupStaleArtifacts()
+        {
+            if (m_StaleArtifactsCleaned)
+            {
+                return;
+            }
+
+            m_StaleArtifactsCleaned = true;
+            DeleteFileIfExists(TempPath);
+        }
+
+        private void DetachRequest()
+        {
+            if (m_RequestId == null)
+            {
+                return;
+            }
+
+            m_Backend.TryCancel(m_RequestId, out _);
+            m_RequestId = null;
+        }
+
+        private void DeleteFileIfExists(string path)
+        {
+            if (m_Writable.Exists(path))
+            {
+                m_Writable.Delete(path);
+            }
+        }
+
+        private static double DefaultTime()
+        {
+            return UnityEngine.Time.realtimeSinceStartupAsDouble;
+        }
+    }
+
+    /// <summary>
+    /// 文件级任务登记表：同一包只允许一个任务；重复请求增加请求者计数并重算有效优先级，
+    /// 请求者归零时取消任务并清理产物。
+    /// </summary>
+    public sealed class DownloadTaskRegistry
+    {
+        private readonly Dictionary<string, DownloadTask> m_Tasks = new Dictionary<string, DownloadTask>(StringComparer.Ordinal);
+        private readonly List<DownloadTask> m_Order = new List<DownloadTask>();
+        private readonly DownloadSettings m_Settings;
+        private readonly IDownloadBackend m_Backend;
+        private readonly IFileAccess m_Writable;
+        private readonly Func<double> m_TimeProvider;
+        private readonly DownloadScheduler m_Scheduler;
+
+        public DownloadStatistics Statistics { get; }
+
+        public IReadOnlyList<DownloadTask> Tasks => m_Order;
+
+        public DownloadTaskRegistry(
+            DownloadSettings settings,
+            IDownloadBackend backend,
+            IFileAccess writable,
+            Func<double> timeProvider = null,
+            DownloadStatistics statistics = null,
+            DownloadScheduler scheduler = null)
+        {
+            m_Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            m_Backend = backend ?? throw new ArgumentNullException(nameof(backend));
+            m_Writable = writable ?? throw new ArgumentNullException(nameof(writable));
+            m_TimeProvider = timeProvider;
+            m_Scheduler = scheduler;
+            Statistics = statistics ?? new DownloadStatistics();
+        }
+
+        /// <summary>取得包对应的唯一任务；已存在时只增加请求者与其优先级。</summary>
+        public DownloadTask Acquire(DownloadRequest request, string requesterId, int priority)
+        {
+            if (m_Tasks.TryGetValue(request.BundleName, out DownloadTask existing) && !existing.IsTerminal)
+            {
+                existing.AddRequester(requesterId, priority);
+                return existing;
+            }
+
+            var task = new DownloadTask(request, m_Settings, m_Backend, m_Writable, m_TimeProvider, priority);
+            task.AddRequester(requesterId, priority);
+            m_Tasks[request.BundleName] = task;
+            m_Order.Add(task);
+            Statistics.Add(task);
+            m_Scheduler?.Submit(task);
+            return task;
+        }
+
+        public bool Release(string bundleName, string requesterId)
+        {
+            return !string.IsNullOrEmpty(bundleName)
+                && m_Tasks.TryGetValue(bundleName, out DownloadTask task)
+                && task.RemoveRequester(requesterId);
+        }
+
+        public bool TryGet(string bundleName, out DownloadTask task)
+        {
+            task = null;
+            return !string.IsNullOrEmpty(bundleName) && m_Tasks.TryGetValue(bundleName, out task);
+        }
+    }
+}
