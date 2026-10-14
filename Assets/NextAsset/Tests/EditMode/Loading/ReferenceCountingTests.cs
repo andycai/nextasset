@@ -1,4 +1,5 @@
 using System;
+using NextAsset.AsyncOperation;
 using NextAsset.Manifest;
 using NextAsset.Utility;
 using NUnit.Framework;
@@ -69,6 +70,81 @@ namespace NextAsset.Loading.Tests
             Assert.AreEqual(1, m_Engine.CreateBundleCount);
             Assert.AreEqual(1, package.Cache.Loaders[0].ParseCount);
             Assert.AreEqual(1, m_Files.ReadCount);
+        }
+
+        // 回归（独立审查 P0）：资源加载必须把包创建请求交给引擎，传 null 会让真机加载必然失败。
+        [Test]
+        public void BundleRequest_IsPassedToEngineLoad()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+
+            Assert.IsTrue(handle.IsSucceeded, handle.Error);
+            Assert.AreEqual(1, m_Engine.BundleRequestArgs.Count);
+            Assert.IsNotNull(m_Engine.BundleRequestArgs[0], "引擎加载接口必须收到非空包创建请求");
+        }
+
+        // 回归（独立审查 P1）：同一寻址键必须共享提供者，不得重复调用引擎加载接口。
+        [Test]
+        public void SameAddressTwice_ReusesProvider_EngineLoadCalledOnce()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle first = package.LoadAssetAsync("ui/button", null, 100);
+            AssetHandle second = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+
+            Assert.IsTrue(first.IsSucceeded, first.Error);
+            Assert.IsTrue(second.IsSucceeded, second.Error);
+            Assert.AreEqual(1, m_Engine.AssetPriorities.Count, "同键两次加载只应触发一次引擎加载");
+            Assert.AreEqual(1, package.ProviderCount, "同键两次加载只应有一个提供者");
+        }
+
+        // 回归（独立审查 P1）：延迟卸载必须真正释放本机包体，而不只是清托管标志。
+        [Test]
+        public void DelayWindowUnload_ReleasesNativeBundle()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            handle.Release();
+            LoadingTestKit.Pump(package); // 先进入待卸载窗口
+
+            m_Now += 31.0;
+            LoadingTestKit.Pump(package);
+
+            Assert.IsTrue(package.Cache.Loaders[0].IsUnloaded);
+            Assert.AreEqual(1, m_Engine.UnloadBundleCount, "卸载必须调用引擎释放本机包体");
+        }
+
+        // 回归（独立审查 P1）：异步实例化必须可被调度器驱动，否则 await 与协程永不完成。
+        [Test]
+        public void InstantiateAsync_CompletesThroughOperationSystem()
+        {
+            var source = new GameObject("AC11AsyncSource");
+            m_Engine.MainResult = source;
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(handle.IsSucceeded, handle.Error);
+
+            AsyncOperationBase operation = handle.InstantiateAsync();
+            Assert.IsFalse(operation.IsDone, "异步实例化在推进前不应已完成");
+            AsyncOperationSystem.ManualTick();
+
+            Assert.IsTrue(operation.IsSucceeded, operation.Error);
+            Assert.IsTrue(operation.IsDone);
+
+            // 实例未直接暴露给测试，按名称清理本次创建的实例与源对象。
+            foreach (GameObject created in UnityEngine.Object.FindObjectsOfType<GameObject>())
+            {
+                if (created.name.StartsWith("AC11AsyncSource", StringComparison.Ordinal))
+                {
+                    UnityEngine.Object.DestroyImmediate(created);
+                }
+            }
+
+            UnityEngine.Object.DestroyImmediate(source);
         }
 
         // AC-2：同一包内两个寻址键，包只加载一次且两个资源均可用。

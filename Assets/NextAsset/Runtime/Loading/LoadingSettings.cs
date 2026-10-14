@@ -29,9 +29,6 @@ namespace NextAsset.Loading
         /// <summary>并发槽位与 VIP 预留槽位的来源设置。</summary>
         public NextAssetSettings RuntimeSettings { get; }
 
-        /// <summary>磁盘加载并发上限。</summary>
-        public int MaxConcurrentLoads => RuntimeSettings.TotalSlots;
-
         /// <summary>磁盘加载 VIP 硬预留槽位。</summary>
         public int VipReservedSlots => RuntimeSettings.VipReservedSlots;
     }

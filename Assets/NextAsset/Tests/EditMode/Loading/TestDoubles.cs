@@ -167,6 +167,12 @@ namespace NextAsset.Loading.Tests
             }
         }
 
+        /// <summary>加载接口收到的包创建请求实参；为 null 表示调用方没有把包传下去。</summary>
+        public readonly List<IEngineRequest> BundleRequestArgs = new List<IEngineRequest>();
+
+        /// <summary>真实释放本机包体的调用次数。</summary>
+        public int UnloadBundleCount { get; private set; }
+
         public void ReleaseAllBundles()
         {
             for (int i = 0; i < BundleRequests.Count; i++)
@@ -195,9 +201,16 @@ namespace NextAsset.Loading.Tests
             return request;
         }
 
-        public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
             AssetPriorities.Add(priority);
+            BundleRequestArgs.Add(bundleRequest);
+            if (bundleRequest == null)
+            {
+                // 与真实引擎一致：没有包创建请求就必须判失败，替身不得容忍 null。
+                return FakeRequest.Fail();
+            }
+
             if (FailAsset)
             {
                 return FakeRequest.Fail();
@@ -206,15 +219,26 @@ namespace NextAsset.Loading.Tests
             return new FakeRequest { Priority = priority, Result = MainResult };
         }
 
-        public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
             AssetPriorities.Add(priority);
+            BundleRequestArgs.Add(bundleRequest);
+            if (bundleRequest == null)
+            {
+                return FakeRequest.Fail();
+            }
+
             if (FailAsset)
             {
                 return FakeRequest.Fail();
             }
 
             return new FakeRequest { Priority = priority, AllResults = SubResults };
+        }
+
+        public void UnloadBundle(IEngineRequest bundleRequest)
+        {
+            UnloadBundleCount++;
         }
 
         public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)

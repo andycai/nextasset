@@ -43,39 +43,12 @@ namespace NextAsset.Loading
         /// <summary>从来源读取包体字节的次数。</summary>
         public int DiskReadCount { get; private set; }
 
-        public int LoadedCount
+        /// <summary>所属资源包是否已销毁；为真时在途加载操作不得复活加载器。</summary>
+        internal bool IsDestroyed { get; private set; }
+
+        internal void MarkDestroyed()
         {
-            get
-            {
-                int count = 0;
-                for (int i = 0; i < m_Order.Count; i++)
-                {
-                    if (m_Order[i].IsLoaded && !m_Order[i].IsUnloaded)
-                    {
-                        count++;
-                    }
-                }
-
-                return count;
-            }
-        }
-
-        /// <summary>引用计数归零、尚未回收的包数量。</summary>
-        public int PendingUnloadCount
-        {
-            get
-            {
-                int count = 0;
-                for (int i = 0; i < m_Order.Count; i++)
-                {
-                    if (!m_Order[i].IsUnloaded && m_Order[i].ProviderCount == 0)
-                    {
-                        count++;
-                    }
-                }
-
-                return count;
-            }
+            IsDestroyed = true;
         }
 
         public IReadOnlyList<BundleLoader> Loaders => m_Order;
@@ -198,12 +171,27 @@ namespace NextAsset.Loading
 
         private void Unload(BundleLoader loader)
         {
+            // 真正释放本机包体：只清托管标志不会回收 AssetBundle 及其已加载资源的内存。
+            IEngineRequest bundleRequest = loader.BundleRequest;
+            loader.BundleRequest = null;
+            if (bundleRequest != null)
+            {
+                Engine.UnloadBundle(bundleRequest);
+            }
+
+            // 依赖边随依赖方卸载而解除，避免依赖集合与继承优先级永久累积。
+            for (int i = 0; i < m_Order.Count; i++)
+            {
+                if (!ReferenceEquals(m_Order[i], loader))
+                {
+                    m_Order[i].RemoveDependent(loader);
+                }
+            }
+
             loader.IsUnloaded = true;
             loader.IsLoaded = false;
             loader.IsFailed = false;
             loader.Error = string.Empty;
-            loader.ParseCount = 0;
-            loader.Payload = null;
             loader.UnloadAt = double.PositiveInfinity;
         }
 

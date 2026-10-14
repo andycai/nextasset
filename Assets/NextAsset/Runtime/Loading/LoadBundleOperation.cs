@@ -19,8 +19,6 @@ namespace NextAsset.Loading
             Priority = priority;
         }
 
-        public BundleLoader Loader => m_Loader;
-
         protected override void OnStart()
         {
             if (m_Loader == null || m_Cache == null)
@@ -32,6 +30,12 @@ namespace NextAsset.Loading
             if (m_Loader.IsLoaded)
             {
                 SetSucceeded();
+                return;
+            }
+
+            if (m_Cache.IsDestroyed)
+            {
+                SetFailed("资源包已销毁");
                 return;
             }
 
@@ -50,7 +54,6 @@ namespace NextAsset.Loading
             }
 
             m_Loader.ParseCount++;
-            m_Loader.Payload = payload;
             m_Loader.UnloadAt = double.PositiveInfinity;
 
             m_BundleRequest = m_Cache.Engine.CreateBundle(m_Loader.BundleName, payload, m_Loader.RefreshPriority());
@@ -91,6 +94,15 @@ namespace NextAsset.Loading
                 return;
             }
 
+            if (m_Cache.IsDestroyed)
+            {
+                // 加载途中被销毁：不复活加载器，并立即释放刚创建的本机包体。
+                m_Cache.Engine.UnloadBundle(m_BundleRequest);
+                SetFailed("资源包已销毁");
+                return;
+            }
+
+            m_Loader.BundleRequest = m_BundleRequest;
             m_Loader.IsLoaded = true;
             m_Loader.IsFailed = false;
             m_Loader.IsUnloaded = false;

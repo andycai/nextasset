@@ -48,7 +48,10 @@ namespace NextAsset.Loading
         /// <summary>异步实例化：完成时 Result 为实例对象；结果同样不持有包引用。</summary>
         public AsyncOperationBase InstantiateAsync(Transform parent = null, bool worldPositionStays = false)
         {
-            return new InstantiateOperation(this, parent, worldPositionStays);
+            var operation = new InstantiateOperation(this, parent, worldPositionStays);
+            // 必须进调度器：否则只有同步等待会 Start 它，await 与协程永不完成。
+            NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "instantiate:" + Address);
+            return operation;
         }
 
         private sealed class InstantiateOperation : AsyncOperationBase

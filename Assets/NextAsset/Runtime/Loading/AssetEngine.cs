@@ -45,13 +45,16 @@ namespace NextAsset.Loading
 
         IEngineRequest CreateBundle(string bundleName, byte[] data, int priority);
 
-        IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority);
+        IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
 
-        IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority);
+        IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
 
         IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority);
 
         void UnloadScene(Scene scene);
+
+        /// <summary>释放包创建请求产出的本机包体。</summary>
+        void UnloadBundle(IEngineRequest bundleRequest);
     }
 
     internal enum EEngineResultKind
@@ -90,8 +93,10 @@ namespace NextAsset.Loading
             return new NativeRequest(native, EEngineResultKind.Bundle, priority, null);
         }
 
-        public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
+            // 包就绪判定基于包创建请求本身：请求为空或未产出包体一律判失败，调用方不得绕过。
+            AssetBundle bundle = bundleRequest?.Bundle;
             if (bundle == null)
             {
                 return new ImmediateRequest(priority, "包未就绪: " + loadName);
@@ -109,8 +114,9 @@ namespace NextAsset.Loading
             return new NativeRequest(native, EEngineResultKind.Asset, priority, null);
         }
 
-        public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
+            AssetBundle bundle = bundleRequest?.Bundle;
             if (bundle == null)
             {
                 return new ImmediateRequest(priority, "包未就绪: " + loadName);
@@ -145,6 +151,16 @@ namespace NextAsset.Loading
             if (scene.IsValid() && scene.isLoaded)
             {
                 SceneManager.UnloadSceneAsync(scene);
+            }
+        }
+
+        /// <summary>真正释放本机包体：延迟卸载若只清托管标志，本机包与其已加载资源内存不会回收。</summary>
+        public void UnloadBundle(IEngineRequest bundleRequest)
+        {
+            AssetBundle bundle = bundleRequest?.Bundle;
+            if (bundle != null)
+            {
+                bundle.Unload(false);
             }
         }
     }
@@ -312,7 +328,7 @@ namespace NextAsset.Loading
             return new ImmediateRequest(priority, null);
         }
 
-        public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
             UnityEngine.Object asset = assetType == null
                 ? UnityEditor.AssetDatabase.LoadMainAssetAtPath(loadName)
@@ -322,7 +338,7 @@ namespace NextAsset.Loading
             return request;
         }
 
-        public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+        public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
             UnityEngine.Object[] assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(loadName);
             if (assetType != null && assets != null)
@@ -369,6 +385,11 @@ namespace NextAsset.Loading
             {
                 SceneManager.UnloadSceneAsync(scene);
             }
+        }
+
+        /// <summary>编辑器模拟不产生包体，故无可释放的本机包。</summary>
+        public void UnloadBundle(IEngineRequest bundleRequest)
+        {
         }
 
         private static void EnsurePathMap()

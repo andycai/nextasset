@@ -12,6 +12,7 @@ namespace NextAsset.Loading
         Asset = 0,
         SubAssets = 1,
         All = 2,
+        Scene = 3,
     }
 
     /// <summary>
@@ -33,11 +34,11 @@ namespace NextAsset.Loading
         /// <summary>共享键：寻址键。</summary>
         public string Address { get; }
 
+        /// <summary>由资源包维护的复用键；同一复用键只应存在一个提供者。</summary>
+        internal string ShareKey { get; set; }
+
         /// <summary>创建时调用方给出的优先级。</summary>
         public int BasePriority { get; }
-
-        /// <summary>被多少个句柄引用。</summary>
-        public int RefCount => m_Handles.Count;
 
         public bool IsDestroyed => m_Destroyed;
 
@@ -90,6 +91,17 @@ namespace NextAsset.Loading
 
             handle.Provider = this;
             Loader?.RefreshPriority();
+
+            // 提供者已解析时把既有结果补发给迟到句柄：否则共享同一提供者的第二个句柄会永远停在加载中。
+            if (IsSucceeded && Request != null)
+            {
+                ApplyResult(Request);
+                MarkSucceeded();
+            }
+            else if (IsFailed)
+            {
+                MarkFailed(Error);
+            }
         }
 
         internal void ReleaseHandle(HandleBase handle)
@@ -211,8 +223,6 @@ namespace NextAsset.Loading
             m_AssetType = assetType;
         }
 
-        public ELoadKind Kind => m_Kind;
-
         protected override void OnProvide()
         {
             if (m_Package == null)
@@ -236,6 +246,12 @@ namespace NextAsset.Loading
 
         private void OnLoaderReady(BundleLoader loader)
         {
+            if (IsDestroyed)
+            {
+                // 提供者已随全部句柄释放：不再发起无人消费的引擎请求。
+                return;
+            }
+
             if (loader == null || loader.IsFailed)
             {
                 MarkFailed(loader == null ? "包加载器为空" : loader.Error);
@@ -250,8 +266,8 @@ namespace NextAsset.Loading
 
             int priority = MaxHandlePriority;
             Request = m_Kind == ELoadKind.Asset
-                ? m_Package.Engine.LoadAsset(null, loadName, m_AssetType, priority)
-                : m_Package.Engine.LoadSubAssets(null, loadName, m_AssetType, priority);
+                ? m_Package.Engine.LoadAsset(loader.BundleRequest, loadName, m_AssetType, priority)
+                : m_Package.Engine.LoadSubAssets(loader.BundleRequest, loadName, m_AssetType, priority);
 
             TryResolveRequest();
         }

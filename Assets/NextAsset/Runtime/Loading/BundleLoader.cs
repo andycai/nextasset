@@ -39,12 +39,14 @@ namespace NextAsset.Loading
         /// <summary>延迟卸载到期时间；正无穷表示未安排卸载。</summary>
         public double UnloadAt { get; internal set; } = double.PositiveInfinity;
 
-        public byte[] Payload { get; internal set; }
+        /// <summary>
+        /// 包创建请求；资源加载必须把它交给引擎，包就绪判定与包体释放都依赖它。
+        /// 卸载时置空，避免资源加载用上已释放的包体。
+        /// </summary>
+        internal IEngineRequest BundleRequest { get; set; }
 
         /// <summary>等待本包加载完成的回调；为空表示没有在途加载。</summary>
         internal List<Action<BundleLoader>> Waiting { get; set; }
-
-        internal IReadOnlyList<ProviderBase> Providers => m_Providers;
 
         internal void AddProvider(ProviderBase provider)
         {
@@ -80,8 +82,14 @@ namespace NextAsset.Loading
             RefreshPriority();
         }
 
+        /// <summary>解除依赖边：依赖方卸载后必须调用，否则依赖集合与继承优先级会永久累积。</summary>
         internal void RemoveDependent(BundleLoader dependent)
         {
+            if (dependent == null)
+            {
+                return;
+            }
+
             m_Dependents.Remove(dependent);
             RefreshPriority();
         }

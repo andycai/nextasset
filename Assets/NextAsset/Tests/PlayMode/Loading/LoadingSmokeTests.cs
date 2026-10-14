@@ -111,14 +111,18 @@ namespace NextAsset.Loading.Smoke
                 return new PMRequest { Priority = priority };
             }
 
-            public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+            public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
             {
-                return new PMRequest { Priority = priority, Result = MainResult };
+                return bundleRequest == null ? (IEngineRequest)new PMRequest { IsSucceeded = false } : new PMRequest { Priority = priority, Result = MainResult };
             }
 
-            public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+            public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
             {
-                return new PMRequest { Priority = priority, AllResults = SubResults };
+                return bundleRequest == null ? (IEngineRequest)new PMRequest { IsSucceeded = false } : new PMRequest { Priority = priority, AllResults = SubResults };
+            }
+
+            public void UnloadBundle(IEngineRequest bundleRequest)
+            {
             }
 
             public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)

@@ -13,7 +13,7 @@ namespace NextAsset.Loading
     /// </summary>
     public sealed class ResourcePackage
     {
-        private readonly List<ProviderBase> m_Providers = new List<ProviderBase>();
+        private readonly Dictionary<string, ProviderBase> m_ProvidersByKey = new Dictionary<string, ProviderBase>(StringComparer.Ordinal);
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
         private readonly Func<double> m_Time;
@@ -53,7 +53,7 @@ namespace NextAsset.Loading
         /// <summary>本包独占的加载调度视图。</summary>
         public PriorityScheduler Scheduler { get; }
 
-        public int ProviderCount => m_Providers.Count;
+        public int ProviderCount => m_ProvidersByKey.Count;
 
         internal IAssetEngine Engine => m_Engine;
 
@@ -154,27 +154,6 @@ namespace NextAsset.Loading
             }
         }
 
-        /// <summary>登记依赖包加载器，使依赖方继承本加载器的有效优先级。</summary>
-        internal void RegisterDependencies(BundleLoader loader, AssetEntry entry)
-        {
-            if (loader == null || entry == null || entry.DependencyBundleIndices == null || Manifest == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
-            {
-                int index = entry.DependencyBundleIndices[i];
-                if (index < 0 || index >= Manifest.Bundles.Length)
-                {
-                    continue;
-                }
-
-                BundleLoader dependency = Cache.GetOrCreate(Manifest.Bundles[index].BundleName);
-                dependency.AddDependent(loader);
-            }
-        }
-
         /// <summary>
         /// 请求加载某个包：已加载则同步回调，在途则合并等待者，否则提交一个占用准入槽位的加载操作。
         /// </summary>
@@ -185,6 +164,10 @@ namespace NextAsset.Loading
                 onLoaded?.Invoke(null);
                 return;
             }
+
+            // 把包加载器的有效优先级登记到调度注册表：排队中的包据此判定车道与有效优先级。
+            Scheduler.Registry.RegisterRequester(
+                loader.BundleName, loader, Math.Max(priority, loader.RefreshPriority()));
 
             if (loader.IsLoaded && !loader.IsUnloaded)
             {
@@ -220,29 +203,45 @@ namespace NextAsset.Loading
         public AssetHandle LoadAssetAsync(string address, Type assetType, int priority)
         {
             var handle = new AssetHandle(address, priority);
-            Attach(new AssetProvider(this, address, ELoadKind.Asset, assetType, priority), handle);
+            Attach(ShareKeyOf(address, ELoadKind.Asset, assetType),
+                () => new AssetProvider(this, address, ELoadKind.Asset, assetType, priority), handle);
             return handle;
         }
 
         public SubAssetsHandle LoadSubAssetsAsync(string address, Type assetType, int priority)
         {
             var handle = new SubAssetsHandle(address, priority);
-            Attach(new AssetProvider(this, address, ELoadKind.SubAssets, assetType, priority), handle);
+            Attach(ShareKeyOf(address, ELoadKind.SubAssets, assetType),
+                () => new AssetProvider(this, address, ELoadKind.SubAssets, assetType, priority), handle);
             return handle;
         }
 
         public AllAssetsHandle LoadAllAssetsAsync(string address, int priority)
         {
             var handle = new AllAssetsHandle(address, priority);
-            Attach(new AssetProvider(this, address, ELoadKind.All, null, priority), handle);
+            Attach(ShareKeyOf(address, ELoadKind.All, null),
+                () => new AssetProvider(this, address, ELoadKind.All, null, priority), handle);
             return handle;
         }
 
+        /// <summary>场景也按清单条目解析加载路径，而不是把寻址键当路径用。</summary>
         public SceneHandle LoadSceneAsync(string address, LoadSceneMode mode, bool allowActivation, int priority)
         {
             var handle = new SceneHandle(address, priority);
-            Attach(new SceneProvider(this, address, address, mode, allowActivation, priority), handle);
+            if (!TryResolveEntry(address, out AssetEntry entry, out _, out string error))
+            {
+                handle.Invalidate(error);
+                return handle;
+            }
+
+            Attach(ShareKeyOf(address, ELoadKind.Scene, typeof(Scene)),
+                () => new SceneProvider(this, address, entry.AssetName, mode, allowActivation, priority), handle);
             return handle;
+        }
+
+        private static string ShareKeyOf(string address, ELoadKind kind, Type assetType)
+        {
+            return (address ?? string.Empty) + "|" + (int)kind + "|" + (assetType?.FullName ?? string.Empty);
         }
 
         public int ForceUnloadUnused()
@@ -267,8 +266,8 @@ namespace NextAsset.Loading
         /// <summary>销毁包：释放该包全部提供者与包加载器，不影响其他包。</summary>
         public void Destroy()
         {
-            ProviderBase[] providers = m_Providers.ToArray();
-            for (int i = 0; i < providers.Length; i++)
+            var providers = new List<ProviderBase>(m_ProvidersByKey.Values);
+            for (int i = 0; i < providers.Count; i++)
             {
                 var handles = new List<HandleBase>(providers[i].Handles);
                 for (int h = 0; h < handles.Count; h++)
@@ -278,30 +277,36 @@ namespace NextAsset.Loading
                 }
             }
 
-            m_Providers.Clear();
+            m_ProvidersByKey.Clear();
+            Cache.MarkDestroyed();
             Cache.ForceUnloadUnused();
         }
 
-        private void Attach(ProviderBase provider, HandleBase handle)
+        /// <summary>同一复用键只创建一个提供者：第二个句柄共享它，不重复调用引擎加载接口。</summary>
+        private void Attach(string shareKey, Func<ProviderBase> factory, HandleBase handle)
         {
-            m_Providers.Add(provider);
+            if (m_ProvidersByKey.TryGetValue(shareKey, out ProviderBase existing) && !existing.IsDestroyed)
+            {
+                existing.AttachHandle(handle);
+                return;
+            }
+
+            ProviderBase provider = factory();
+            provider.ShareKey = shareKey;
+            m_ProvidersByKey[shareKey] = provider;
             provider.AttachHandle(handle);
             provider.Provide();
         }
 
         private void ResolvePending()
         {
-            ProviderBase[] snapshot = m_Providers.ToArray();
-            for (int i = 0; i < snapshot.Length; i++)
+            var snapshot = new List<ProviderBase>(m_ProvidersByKey.Values);
+            for (int i = 0; i < snapshot.Count; i++)
             {
                 snapshot[i].TryResolveRequest();
-            }
-
-            for (int i = m_Providers.Count - 1; i >= 0; i--)
-            {
-                if (m_Providers[i].IsDestroyed)
+                if (snapshot[i].IsDestroyed)
                 {
-                    m_Providers.RemoveAt(i);
+                    m_ProvidersByKey.Remove(snapshot[i].ShareKey);
                 }
             }
         }
