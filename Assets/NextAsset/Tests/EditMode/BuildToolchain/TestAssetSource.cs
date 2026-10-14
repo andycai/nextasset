@@ -102,11 +102,11 @@ namespace NextAsset.BuildToolchain.Tests
             }
 
             System.IO.Directory.CreateDirectory(outputDirectory);
-            string fileName = ManifestWriter.SanitizeFileName(bundleName) + ".bundle";
-            string filePath = System.IO.Path.Combine(outputDirectory, fileName);
+            // 与真实写出路径一致：产物文件名等于包名，哈希为 CRC32 小写八位十六进制。
+            string filePath = System.IO.Path.Combine(outputDirectory, bundleName);
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(bundleName + "|" + string.Join(",", assetPaths));
             System.IO.File.WriteAllBytes(filePath, bytes);
-            string hash = CRC32.Compute(bytes).ToString("X8");
+            string hash = CRC32.Compute(bytes).ToString("x8");
             return new BundleArtifact(bundleName, filePath, hash, bytes.LongLength);
         }
     }

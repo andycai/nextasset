@@ -40,6 +40,7 @@ namespace NextAsset.Editor.Collector
             var tagsByPath = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var assetOrder = new List<string>();
             var outOfScope = new List<string>();
+            var bundleContent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
             IReadOnlyList<CollectGroup> groups = config.Groups;
             for (int g = 0; g < groups.Count; g++)
@@ -176,12 +177,41 @@ namespace NextAsset.Editor.Collector
                     group.Tags);
                 for (int b = 0; b < packed.Count; b++)
                 {
-                    CollectedBundle target = result.GetOrAddBundle(packed[b].BundleName, packed[b].Tags);
-                    for (int a = 0; a < packed[b].AssetPaths.Count; a++)
+                    CollectedBundle incoming = packed[b];
+
+                    // 收集阶段校验包名合法性：非法即失败，不做静默改写。
+                    if (!CollectorRule.IsValidBundleName(incoming.BundleName))
                     {
-                        if (!target.AssetPaths.Contains(packed[b].AssetPaths[a]))
+                        return Fail(
+                            result,
+                            ECollectFailure.InvalidBundleName,
+                            "包名非法（必须是安全单段名）: " + incoming.BundleName);
+                    }
+
+                    var incomingContent = new List<string>(incoming.AssetPaths);
+                    incomingContent.Sort(StringComparer.Ordinal);
+                    if (bundleContent.TryGetValue(incoming.BundleName, out List<string> existingContent))
+                    {
+                        // 跨包重名：同名包内容必须一致，内容不同即失败。
+                        if (!ListEquals(existingContent, incomingContent))
                         {
-                            target.AssetPaths.Add(packed[b].AssetPaths[a]);
+                            return Fail(
+                                result,
+                                ECollectFailure.InvalidBundleName,
+                                "包名重名且内容不同: " + incoming.BundleName);
+                        }
+                    }
+                    else
+                    {
+                        bundleContent[incoming.BundleName] = incomingContent;
+                    }
+
+                    CollectedBundle target = result.GetOrAddBundle(incoming.BundleName, incoming.Tags);
+                    for (int a = 0; a < incoming.AssetPaths.Count; a++)
+                    {
+                        if (!target.AssetPaths.Contains(incoming.AssetPaths[a]))
+                        {
+                            target.AssetPaths.Add(incoming.AssetPaths[a]);
                         }
                     }
                 }
@@ -219,6 +249,24 @@ namespace NextAsset.Editor.Collector
 
             result.Success = true;
             return result;
+        }
+
+        private static bool ListEquals(List<string> left, List<string> right)
+        {
+            if (left.Count != right.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < left.Count; i++)
+            {
+                if (!string.Equals(left[i], right[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static bool IsIgnored(string path, string[] patterns)

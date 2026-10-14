@@ -57,6 +57,22 @@ namespace NextAsset.Editor.Collector
             return slash > 0 ? relative.Substring(0, slash) : relative;
         }
 
+        /// <summary>包名规范校验：必须是非空单段名，不含 / 与 \，且不含双点。</summary>
+        public static bool IsValidBundleName(string bundleName)
+        {
+            if (string.IsNullOrEmpty(bundleName))
+            {
+                return false;
+            }
+
+            if (bundleName.IndexOf('/') >= 0 || bundleName.IndexOf('\\') >= 0)
+            {
+                return false;
+            }
+
+            return bundleName.IndexOf("..", StringComparison.Ordinal) < 0;
+        }
+
         /// <summary>通配匹配：模式不含斜杠时对文件名匹配，含斜杠时对完整路径匹配；支持 *、** 与 ?。</summary>
         public static bool MatchesPattern(string path, string pattern)
         {

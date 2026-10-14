@@ -5,6 +5,7 @@ using System.Text;
 using NextAsset.Editor.Build;
 using NextAsset.Editor.Collector;
 using NextAsset.Manifest;
+using NextAsset.Utility;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -109,7 +110,7 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsTrue(result.Success, result.ErrorMessage);
             Assert.AreEqual(2, result.Bundles.Count);
             CollectionAssert.AreEquivalent(
-                new[] { "Assets/Textures/a.png", "Assets/Textures/b.png" },
+                new[] { "Assets_Textures_a.png", "Assets_Textures_b.png" },
                 BundleNames(result));
         }
 
@@ -338,6 +339,134 @@ namespace NextAsset.BuildToolchain.Tests
             {
                 StringAssert.DoesNotContain("skip", manifest.Assets[i].Address);
             }
+        }
+
+        // 打包策略契约：包名必须是安全单段名，每资源一包把 / 替换为 _ 并保留扩展名。
+        [Test]
+        public void PerAssetBundleName_IsSafeSingleSegment()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/Textures/sub/a.png")
+                .Add("Assets/Textures/b.prefab");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("textures", "Assets/Textures", EBundlePackStrategy.PerAsset)), Context(source));
+
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+            CollectionAssert.AreEquivalent(
+                new[] { "Assets_Textures_sub_a.png", "Assets_Textures_b.prefab" },
+                BundleNames(result));
+            for (int i = 0; i < result.Bundles.Count; i++)
+            {
+                StringAssert.DoesNotContain("/", result.Bundles[i].BundleName);
+                StringAssert.DoesNotContain("\\", result.Bundles[i].BundleName);
+            }
+        }
+
+        // 打包策略契约：非法包名（含 /）判定收集失败，不做静默改写。
+        [Test]
+        public void IllegalBundleName_FailsCollection()
+        {
+            var source = new TestAssetSource().Add("Assets/Textures/a.png");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("bad/name", "Assets/Textures")), Context(source));
+
+            Assert.IsFalse(result.Success);
+            Assert.AreNotEqual(ECollectFailure.None, result.Failure);
+            StringAssert.Contains("bad/name", result.ErrorMessage);
+        }
+
+        // 打包策略契约：跨包重名且内容不同时判定收集失败。
+        [Test]
+        public void DuplicateBundleNameWithDifferentContent_FailsCollection()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png")
+                .Add("Assets/B/b.png");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("dup", "Assets/A"), Group("dup", "Assets/B")), Context(source));
+
+            Assert.IsFalse(result.Success);
+            Assert.AreNotEqual(ECollectFailure.None, result.Failure);
+            StringAssert.Contains("dup", result.ErrorMessage);
+        }
+
+        // 构建产物契约：包产物文件名正好等于包名，不追加扩展名。
+        [Test]
+        public void BundleArtifactFileName_EqualsBundleName()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/Textures/a.png")
+                .Add("Assets/Textures/sub/b.png");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("textures", "Assets/Textures", EBundlePackStrategy.PerAsset)), Context(source));
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+
+            BuildOutput build = new BuildPipelineRunner().Run(result, NewTempDir(), new StubBundleWriter());
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+            for (int i = 0; i < build.Bundles.Count; i++)
+            {
+                Assert.AreEqual(build.Bundles[i].BundleName, Path.GetFileName(build.Bundles[i].FilePath));
+            }
+        }
+
+        // 打包策略契约：BundleEntry.FileHash 使用 CRC32 小写 8 位十六进制，与下载校验口径一致。
+        [Test]
+        public void BundleArtifactFileHash_IsCrc32LowercaseHex()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/Textures/a.png")
+                .Add("Assets/Textures/b.png");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("textures", "Assets/Textures", EBundlePackStrategy.PerAsset)), Context(source));
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+
+            BuildOutput build = new BuildPipelineRunner().Run(result, NewTempDir(), new StubBundleWriter());
+            PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
+
+            for (int i = 0; i < manifest.Bundles.Length; i++)
+            {
+                BundleArtifact artifact = null;
+                for (int b = 0; b < build.Bundles.Count; b++)
+                {
+                    if (build.Bundles[b].BundleName == manifest.Bundles[i].BundleName)
+                    {
+                        artifact = build.Bundles[b];
+                    }
+                }
+
+                Assert.IsNotNull(artifact);
+                string expected = CRC32.Compute(File.ReadAllBytes(artifact.FilePath)).ToString("x8");
+                Assert.AreEqual(expected, manifest.Bundles[i].FileHash, "FileHash 必须为 CRC32 小写八位十六进制");
+                Assert.AreEqual(8, manifest.Bundles[i].FileHash.Length);
+                Assert.AreEqual(manifest.Bundles[i].FileHash.ToLowerInvariant(), manifest.Bundles[i].FileHash);
+            }
+        }
+
+        // 跨切片契约：构建期写出的 FileHash 必须等于下载切片 DownloadHash.Compute 的同一算法结果。
+        // 下载切片实现为 CRC32.Compute(bytes).ToString("x8")（NextAsset.Download.DownloadHash）；
+        // 本分支 base（9d7222a）不含 Download 程序集，故此处按同一算法与同一字节断言。
+        [Test]
+        public void BundleFileHash_MatchesDownloadHashAlgorithm()
+        {
+            var source = new TestAssetSource().Add("Assets/Textures/a.png");
+
+            CollectResult result = CollectorRunner.Run(
+                NewConfig(Group("textures", "Assets/Textures", EBundlePackStrategy.PerAsset)), Context(source));
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+
+            BuildOutput build = new BuildPipelineRunner().Run(result, NewTempDir(), new StubBundleWriter());
+            PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
+
+            byte[] bundleBytes = File.ReadAllBytes(build.Bundles[0].FilePath);
+            // 与 NextAsset.Download.DownloadHash.Compute 完全相同的实现。
+            string downloadHash = CRC32.Compute(bundleBytes).ToString("x8");
+            Assert.AreEqual(downloadHash, manifest.Bundles[0].FileHash);
+            Assert.AreEqual(8, manifest.Bundles[0].FileHash.Length);
         }
 
         // T-04 DoD：启用但未收集到任何资源的组判定失败。

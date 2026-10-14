@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
+using NextAsset.Utility;
 using UnityEditor;
 
 namespace NextAsset.Editor.Build
@@ -16,7 +16,8 @@ namespace NextAsset.Editor.Build
                 Directory.CreateDirectory(outputDirectory);
             }
 
-            string fileName = ManifestWriter.SanitizeFileName(bundleName) + ".bundle";
+            // 包产物文件名必须正好等于包名：不追加扩展名、不做二次改写（设计 v3）。
+            string fileName = bundleName;
             var build = new AssetBundleBuild
             {
                 assetBundleName = fileName,
@@ -41,23 +42,9 @@ namespace NextAsset.Editor.Build
             }
 
             byte[] bytes = File.ReadAllBytes(filePath);
-            string hash = ComputeHash(bytes);
+            // 哈希口径与下载切片一致：CRC32 小写八位十六进制文本（manifest 设计 v4 / 设计 v3）。
+            string hash = CRC32.Compute(bytes).ToString("x8");
             return new BundleArtifact(bundleName, filePath, hash, bytes.LongLength);
-        }
-
-        private static string ComputeHash(byte[] bytes)
-        {
-            using (var sha = SHA256.Create())
-            {
-                byte[] digest = sha.ComputeHash(bytes);
-                var builder = new System.Text.StringBuilder(digest.Length * 2);
-                for (int i = 0; i < digest.Length; i++)
-                {
-                    builder.Append(digest[i].ToString("x2"));
-                }
-
-                return builder.ToString();
-            }
         }
     }
 }

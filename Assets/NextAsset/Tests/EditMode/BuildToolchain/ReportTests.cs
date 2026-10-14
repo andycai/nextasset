@@ -73,7 +73,7 @@ namespace NextAsset.BuildToolchain.Tests
 
             Assert.IsNotNull(entry, "冗余报告应列出共享资源");
             Assert.AreEqual(2, entry.DependentBundleCount);
-            CollectionAssert.AreEquivalent(new[] { "Assets/A/a.png", "Assets/B/b.png" }, entry.BundleNames);
+            CollectionAssert.AreEquivalent(new[] { "Assets_A_a.png", "Assets_B_b.png" }, entry.BundleNames);
         }
 
         // AC-8：无共享资源时报告为空但仍写出文件。

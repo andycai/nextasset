@@ -12,6 +12,7 @@ namespace NextAsset.Editor.Collector
         AddressConflict = 3,
         MissingMappingFile = 4,
         InvalidGroup = 5,
+        InvalidBundleName = 6,
     }
 
     /// <summary>一个包划分：包名、包内资源路径集合与标签。</summary>

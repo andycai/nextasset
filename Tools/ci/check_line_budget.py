@@ -3,6 +3,8 @@
 
 运行时目录超出上限以非零状态结束；编辑器目录超出上限仅打印告警并以零状态结束。
 上限值以脚本常量集中定义，命令行参数仅用于验证门禁本身（临时调低上限）。
+--self-test 在临时目录构造 Runtime/Core、Runtime/Platforms 与 Editor 三处文件，
+机械校验「平台目录行数计入 platform 且不计入 core、core == total − platform」。
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import sys
+import tempfile
 
 RUNTIME_TOTAL_LIMIT = 8000
 RUNTIME_CORE_LIMIT = 7200
@@ -17,7 +20,8 @@ RUNTIME_PLATFORM_LIMIT = 800
 EDITOR_LIMIT = 3000
 
 RUNTIME_DIR = pathlib.Path("Assets/NextAsset/Runtime")
-RUNTIME_PLATFORM_DIR = RUNTIME_DIR / "Platform"
+# 平台适配目录名是复数 Platforms（platform-adapters 切片 allowed_paths / 设计 v4）。
+RUNTIME_PLATFORM_DIR = RUNTIME_DIR / "Platforms"
 EDITOR_DIR = pathlib.Path("Assets/NextAsset/Editor")
 
 
@@ -31,6 +35,39 @@ def count_lines(directory: pathlib.Path) -> int:
     )
 
 
+def run_self_test() -> int:
+    """自检：证明平台目录行数被算进 platform 而不是 core，且 core = total − platform。"""
+    with tempfile.TemporaryDirectory(prefix="nextasset-line-budget-") as tmp:
+        root = pathlib.Path(tmp)
+        cases = (
+            (root / RUNTIME_DIR / "Core" / "Core.cs", 3),
+            (root / RUNTIME_PLATFORM_DIR / "Platforms.cs", 5),
+            (root / EDITOR_DIR / "Editor.cs", 7),
+        )
+        expected = {"core": 3, "platform": 5, "editor": 7}
+        for path, line_count in cases:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("\n".join(f"// line {i}" for i in range(line_count)) + "\n", encoding="utf-8")
+
+        total = count_lines(root / RUNTIME_DIR)
+        platform = count_lines(root / RUNTIME_PLATFORM_DIR)
+        core = total - platform
+        editor = count_lines(root / EDITOR_DIR)
+
+        actual = {"core": core, "platform": platform, "editor": editor}
+        checks = [
+            ("platform lines counted into platform", platform == expected["platform"]),
+            ("platform lines excluded from core", core == expected["core"]),
+            ("core = total - platform", core == total - platform),
+            ("editor lines counted separately", editor == expected["editor"]),
+        ]
+        failed = [name for name, ok in checks if not ok]
+        for name, ok in checks:
+            print(f"{'PASS' if ok else 'FAIL'}: {name}")
+        print(f"counts: {actual} (expected {expected}, total {total})")
+        return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="NextAsset code line budget gate")
     parser.add_argument(
@@ -42,7 +79,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--core-limit", type=int, default=RUNTIME_CORE_LIMIT)
     parser.add_argument("--platform-limit", type=int, default=RUNTIME_PLATFORM_LIMIT)
     parser.add_argument("--editor-limit", type=int, default=EDITOR_LIMIT)
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="在临时目录校验 platform/core 的目录归属与算式",
+    )
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        return run_self_test()
 
     runtime_total = count_lines(args.root / RUNTIME_DIR)
     platform = count_lines(args.root / RUNTIME_PLATFORM_DIR)

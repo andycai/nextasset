@@ -7,7 +7,7 @@ namespace NextAsset.Editor.Collector
     /// <summary>三种打包策略：把一组资源按策略划分为包集合。</summary>
     public static class BundlePackStrategies
     {
-        /// <summary>按策略分包；包名分别为组名、资源相对路径、相对收集根目录的第一级目录名。</summary>
+        /// <summary>按策略分包；包名分别为组名、资源相对路径（/ 替换为 _）、相对收集根目录的第一级目录名。</summary>
         public static List<CollectedBundle> Pack(
             EBundlePackStrategy strategy,
             string groupName,
@@ -43,7 +43,9 @@ namespace NextAsset.Editor.Collector
                 case EBundlePackStrategy.PerAsset:
                     for (int i = 0; i < paths.Count; i++)
                     {
-                        result.Add(new CollectedBundle(paths[i], new[] { paths[i] }, tags));
+                        // 包名必须是安全单段名：把路径分隔符替换为下划线，保留扩展名以区分同目录同基名的不同类型资源。
+                        string bundleName = paths[i].Replace('/', '_').Replace('\\', '_');
+                        result.Add(new CollectedBundle(bundleName, new[] { paths[i] }, tags));
                     }
 
                     break;
