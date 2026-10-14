@@ -230,9 +230,8 @@ namespace NextAsset.Loading
             m_AssetName = entry.AssetName;
             Loader = m_Package.Cache.GetOrCreate(bundle.BundleName);
             Loader.AddProvider(this);
-            m_Package.RegisterDependencies(Loader, entry);
             Loader.RefreshPriority();
-            m_Package.RequestLoad(Loader, MaxHandlePriority, OnLoaderReady);
+            m_Package.RequestLoadWithDependencies(Loader, entry, MaxHandlePriority, OnLoaderReady);
         }
 
         private void OnLoaderReady(BundleLoader loader)

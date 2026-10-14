@@ -185,6 +185,37 @@ namespace NextAsset.Loading.Tests
             Assert.IsTrue(FindLoader(package, "b.bundle").IsUnloaded);
         }
 
+        // 依赖包必须先于目标包加载：目标包内的资源解析依赖它们。
+        [Test]
+        public void DependencyBundle_IsLoadedBeforeDependent()
+        {
+            m_Files.Add("dep.bundle", new byte[] { 5, 5, 5, 5 });
+            m_Files.Add("main.bundle", new byte[] { 6, 6, 6, 6 });
+            var entries = new[]
+            {
+                new AssetEntry("main/asset", 1, "Assets/Main.prefab", new[] { 0 }),
+            };
+            var bundles = new[]
+            {
+                new BundleEntry("dep.bundle", "h", 4L, Array.Empty<string>(), new[] { "base" }),
+                new BundleEntry("main.bundle", "h", 4L, new[] { "main/asset" }, new[] { "base" }),
+            };
+            var manifest = new PackageManifest(PackageManifest.CurrentFormatVersion, "core", "1.0.0", entries, bundles);
+            manifest.BuildIndices();
+            ResourcePackage package = LoadingTestKit.Package(EPackageMode.Online, manifest, m_Engine, m_Files,
+                new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => m_Now);
+
+            AssetHandle handle = package.LoadAssetAsync("main/asset", null, 100);
+            LoadingTestKit.Pump(package, 4);
+
+            Assert.IsTrue(handle.IsSucceeded, handle.Error);
+            Assert.IsTrue(FindLoader(package, "dep.bundle").IsLoaded, "依赖包必须先加载");
+            Assert.IsTrue(FindLoader(package, "main.bundle").IsLoaded);
+            Assert.AreEqual(2, m_Engine.CreateBundleCount);
+            Assert.GreaterOrEqual(FindLoader(package, "dep.bundle").EffectivePriority, 100,
+                "依赖包继承依赖方的有效优先级");
+        }
+
         // AC-7：切场景通知后立即回收已归零的包，无需等待时间窗。
         [Test]
         public void AC7_SceneUnloaded_ReclaimsWithoutWaiting()

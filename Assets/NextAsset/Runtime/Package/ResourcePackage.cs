@@ -88,6 +88,72 @@ namespace NextAsset.Loading
             return true;
         }
 
+        /// <summary>
+        /// 先加载全部依赖包，再加载目标包：依赖包未就绪时目标包内的资源无法解析。
+        /// 同时登记依赖关系，使依赖方继承本加载器的有效优先级。
+        /// </summary>
+        internal void RequestLoadWithDependencies(
+            BundleLoader loader, AssetEntry entry, int priority, Action<BundleLoader> onLoaded)
+        {
+            if (loader == null)
+            {
+                onLoaded?.Invoke(null);
+                return;
+            }
+
+            var dependencies = new List<BundleLoader>();
+            if (entry != null && entry.DependencyBundleIndices != null && Manifest != null)
+            {
+                for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
+                {
+                    int index = entry.DependencyBundleIndices[i];
+                    if (index < 0 || index >= Manifest.Bundles.Length)
+                    {
+                        continue;
+                    }
+
+                    BundleLoader dependency = Cache.GetOrCreate(Manifest.Bundles[index].BundleName);
+                    dependency.AddDependent(loader);
+                    dependencies.Add(dependency);
+                }
+            }
+
+            if (dependencies.Count == 0)
+            {
+                RequestLoad(loader, priority, onLoaded);
+                return;
+            }
+
+            int remaining = dependencies.Count;
+            bool dependencyFailed = false;
+            for (int i = 0; i < dependencies.Count; i++)
+            {
+                RequestLoad(dependencies[i], priority, dependency =>
+                {
+                    if (dependency == null || dependency.IsFailed)
+                    {
+                        dependencyFailed = true;
+                    }
+
+                    remaining--;
+                    if (remaining > 0)
+                    {
+                        return;
+                    }
+
+                    if (dependencyFailed)
+                    {
+                        loader.IsFailed = true;
+                        loader.Error = "依赖包加载失败";
+                        onLoaded?.Invoke(loader);
+                        return;
+                    }
+
+                    RequestLoad(loader, priority, onLoaded);
+                });
+            }
+        }
+
         /// <summary>登记依赖包加载器，使依赖方继承本加载器的有效优先级。</summary>
         internal void RegisterDependencies(BundleLoader loader, AssetEntry entry)
         {
