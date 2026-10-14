@@ -1,0 +1,266 @@
+using System;
+using NextAsset.Manifest;
+using NextAsset.Utility;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace NextAsset.Loading.Tests
+{
+    /// <summary>两级引用计数、延迟卸载、强制清理、场景钩子与加载失败路径。</summary>
+    public sealed class ReferenceCountingTests
+    {
+        private FakeFileAccess m_Files;
+        private FakeEngine m_Engine;
+        private ScriptableObject m_Asset;
+        private double m_Now;
+
+        [SetUp]
+        public void SetUp()
+        {
+            m_Files = new FakeFileAccess();
+            m_Files.Add("core.bundle", new byte[] { 1, 2, 3, 4 });
+            m_Engine = new FakeEngine();
+            m_Asset = ScriptableObject.CreateInstance<ScriptableObject>();
+            m_Engine.MainResult = m_Asset;
+            m_Now = 100.0;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            UnityEngine.Object.DestroyImmediate(m_Asset);
+        }
+
+        private static BundleLoader FindLoader(ResourcePackage package, string bundleName)
+        {
+            for (int i = 0; i < package.Cache.Loaders.Count; i++)
+            {
+                if (package.Cache.Loaders[i].BundleName == bundleName)
+                {
+                    return package.Cache.Loaders[i];
+                }
+            }
+
+            Assert.Fail("未找到包加载器: " + bundleName);
+            return null;
+        }
+
+        private ResourcePackage CreatePackage(params AssetSpec[] specs)
+        {
+            PackageManifest manifest = LoadingTestKit.Manifest("core.bundle",
+                specs.Length == 0 ? new[] { new AssetSpec("ui/button", "Assets/UI/Button.prefab") } : specs);
+            return LoadingTestKit.Package(EPackageMode.Online, manifest, m_Engine, m_Files,
+                new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => m_Now);
+        }
+
+        // AC-1：同一寻址键两次加载，底层包只解析一次。
+        [Test]
+        public void AC1_SameAddressTwice_ParsesBundleOnce()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle first = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(first.IsSucceeded, first.Error);
+
+            AssetHandle second = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(second.IsSucceeded, second.Error);
+
+            Assert.AreEqual(1, m_Engine.CreateBundleCount);
+            Assert.AreEqual(1, package.Cache.Loaders[0].ParseCount);
+            Assert.AreEqual(1, m_Files.ReadCount);
+        }
+
+        // AC-2：同一包内两个寻址键，包只加载一次且两个资源均可用。
+        [Test]
+        public void AC2_TwoAddressesInOneBundle_LoadsBundleOnce()
+        {
+            ResourcePackage package = CreatePackage(
+                new AssetSpec("ui/button", "Assets/UI/Button.prefab"),
+                new AssetSpec("ui/panel", "Assets/UI/Panel.prefab"));
+            AssetHandle button = package.LoadAssetAsync("ui/button", null, 100);
+            AssetHandle panel = package.LoadAssetAsync("ui/panel", null, 100);
+            LoadingTestKit.Pump(package);
+
+            Assert.IsTrue(button.IsSucceeded, button.Error);
+            Assert.IsTrue(panel.IsSucceeded, panel.Error);
+            Assert.IsNotNull(button.Asset);
+            Assert.IsNotNull(panel.Asset);
+            Assert.AreEqual(1, m_Engine.CreateBundleCount);
+        }
+
+        // AC-3：引用归零后在延迟时间窗内再次加载，不触发新的磁盘读取。
+        [Test]
+        public void AC3_ReloadWithinDelayWindow_NoNewDiskRead()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle first = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            first.Release();
+            LoadingTestKit.Pump(package);
+            Assert.AreEqual(0, package.Cache.Loaders[0].ProviderCount);
+            Assert.IsFalse(package.Cache.Loaders[0].IsUnloaded);
+
+            m_Now += 10.0;
+            AssetHandle second = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(second.IsSucceeded, second.Error);
+            Assert.AreEqual(1, m_Files.ReadCount);
+            Assert.AreEqual(1, package.Cache.Loaders[0].ParseCount);
+        }
+
+        // AC-4：超过延迟时间窗后再次加载，触发一次新的磁盘读取。
+        [Test]
+        public void AC4_ReloadAfterDelayWindow_TriggersNewDiskRead()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle first = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            first.Release();
+            LoadingTestKit.Pump(package);
+
+            m_Now += 31.0;
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(package.Cache.Loaders[0].IsUnloaded);
+
+            AssetHandle second = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(second.IsSucceeded, second.Error);
+            Assert.AreEqual(2, m_Files.ReadCount);
+            Assert.AreEqual(2, m_Engine.CreateBundleCount);
+        }
+
+        // AC-5：时间窗为零时释放后立即卸载。
+        [Test]
+        public void AC5_ZeroDelayWindow_UnloadsImmediately()
+        {
+            PackageManifest manifest = LoadingTestKit.Manifest("core.bundle",
+                new AssetSpec("ui/button", "Assets/UI/Button.prefab"));
+            ResourcePackage package = LoadingTestKit.Package(EPackageMode.Online, manifest, m_Engine, m_Files,
+                new LoadingSettings(0.0, NextAssetSettings.Default), "core", () => m_Now);
+
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            handle.Release();
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(package.Cache.Loaders[0].IsUnloaded);
+        }
+
+        // AC-6：强制清理回收归零的包，未释放句柄的包保持加载。
+        [Test]
+        public void AC6_ForceUnload_KeepsReferencedBundle()
+        {
+            m_Files.Add("a.bundle", new byte[] { 1, 1, 1, 1 });
+            m_Files.Add("b.bundle", new byte[] { 2, 2, 2, 2 });
+            var entries = new[]
+            {
+                new AssetEntry("a/one", 0, "Assets/One.prefab", Array.Empty<int>()),
+                new AssetEntry("b/two", 1, "Assets/Two.prefab", Array.Empty<int>()),
+            };
+            var bundles = new[]
+            {
+                new BundleEntry("a.bundle", "h", 4L, new[] { "a/one" }, new[] { "base" }),
+                new BundleEntry("b.bundle", "h", 4L, new[] { "b/two" }, new[] { "base" }),
+            };
+            var manifest = new PackageManifest(PackageManifest.CurrentFormatVersion, "core", "1.0.0", entries, bundles);
+            manifest.BuildIndices();
+            ResourcePackage package = LoadingTestKit.Package(EPackageMode.Online, manifest, m_Engine, m_Files,
+                new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => m_Now);
+
+            AssetHandle button = package.LoadAssetAsync("a/one", null, 100);
+            AssetHandle panel = package.LoadAssetAsync("b/two", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.AreEqual(2, package.Cache.Loaders.Count);
+            Assert.IsTrue(button.IsSucceeded, button.Error);
+            Assert.IsTrue(panel.IsSucceeded, panel.Error);
+
+            button.Release();
+            Assert.AreEqual(1, package.ForceUnloadUnused(), "仅 a.bundle 引用归零，b.bundle 仍被面板引用");
+            Assert.IsTrue(FindLoader(package, "a.bundle").IsUnloaded);
+            Assert.IsFalse(FindLoader(package, "b.bundle").IsUnloaded);
+            Assert.IsTrue(panel.IsValid);
+
+            panel.Release();
+            Assert.AreEqual(1, package.ForceUnloadUnused());
+            Assert.IsTrue(FindLoader(package, "b.bundle").IsUnloaded);
+        }
+
+        // AC-7：切场景通知后立即回收已归零的包，无需等待时间窗。
+        [Test]
+        public void AC7_SceneUnloaded_ReclaimsWithoutWaiting()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            handle.Release();
+            package.NotifySceneUnloaded();
+            Assert.IsTrue(package.Cache.Loaders[0].IsUnloaded);
+        }
+
+        // AC-11：实例化后实例存在且由同一资源派生；句柄释放后实例仍可用。
+        [Test]
+        public void AC11_Instantiate_SurvivesHandleRelease()
+        {
+            var source = new GameObject("AC11Source");
+            m_Engine.MainResult = source;
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+
+            var instance = handle.Instantiate() as GameObject;
+            Assert.IsNotNull(instance);
+            Assert.IsTrue(instance.name.StartsWith(source.name, StringComparison.Ordinal),
+                "实例由同一资源派生: " + instance.name);
+
+            handle.Release();
+            Assert.IsNotNull(instance);
+            Assert.AreEqual(0, package.Cache.Loaders[0].ProviderCount);
+            UnityEngine.Object.DestroyImmediate(instance);
+            UnityEngine.Object.DestroyImmediate(source);
+        }
+
+        // AC-12：不存在的寻址键得到失败句柄与非空错误。
+        [Test]
+        public void AC12_MissingAddress_FailsWithError()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/missing", null, 100);
+            LoadingTestKit.Pump(package);
+
+            Assert.IsTrue(handle.IsFailed);
+            Assert.IsFalse(string.IsNullOrEmpty(handle.Error));
+            Assert.IsFalse(handle.TryGetAsset(out UnityEngine.Object asset));
+            Assert.IsNull(asset);
+        }
+
+        // AC-19：销毁一个包释放该包全部包，另一个包不受影响。
+        [Test]
+        public void AC19_DestroyOnePackage_LeavesOtherIntact()
+        {
+            ResourcePackage first = CreatePackage();
+            AssetHandle firstHandle = first.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(first);
+            Assert.IsTrue(firstHandle.IsSucceeded, firstHandle.Error);
+
+            var secondEngine = new FakeEngine { MainResult = m_Asset };
+            var secondFiles = new FakeFileAccess();
+            secondFiles.Add("core.bundle", new byte[] { 9, 9, 9, 9 });
+            PackageManifest secondManifest = LoadingTestKit.Manifest("core.bundle",
+                new AssetSpec("ui/button", "Assets/UI/Button.prefab"));
+            ResourcePackage second = LoadingTestKit.Package(EPackageMode.Online, secondManifest,
+                secondEngine, secondFiles, null, "extra", () => m_Now);
+            AssetHandle secondHandle = second.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(second);
+            Assert.IsTrue(secondHandle.IsSucceeded, secondHandle.Error);
+
+            first.Destroy();
+            Assert.IsTrue(firstHandle.IsReleased);
+            Assert.IsFalse(firstHandle.IsValid);
+            Assert.IsTrue(first.Cache.Loaders[0].IsUnloaded);
+
+            Assert.IsTrue(secondHandle.IsValid);
+            Assert.IsFalse(second.Cache.Loaders[0].IsUnloaded);
+            Assert.AreEqual(1, second.Cache.Loaders[0].ProviderCount);
+        }
+    }
+}

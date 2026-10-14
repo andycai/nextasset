@@ -1,0 +1,407 @@
+using System;
+using NextAsset.Utility;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace NextAsset.Loading
+{
+    /// <summary>
+    /// 引擎异步请求窄抽象：Priority 访问器直接读写本机 UnityEngine.AsyncOperation.priority，
+    /// 因此对请求优先级的观测等同于对本机异步对象的观测。
+    /// </summary>
+    public interface IEngineRequest
+    {
+        int Priority { get; set; }
+
+        bool IsDone { get; }
+
+        bool IsSucceeded { get; }
+
+        string Error { get; }
+
+        float Progress { get; }
+
+        AssetBundle Bundle { get; }
+
+        UnityEngine.Object Result { get; }
+
+        UnityEngine.Object[] AllResults { get; }
+
+        Scene Scene { get; }
+
+        UnityEngine.AsyncOperation NativeOperation { get; }
+
+        bool AllowSceneActivation { set; }
+    }
+
+    /// <summary>
+    /// 资源引擎窄抽象：包创建、资源与子资源加载、场景加载与卸载。
+    /// 所有加载方法必须把调用方优先级写入本机异步请求。
+    /// </summary>
+    public interface IAssetEngine
+    {
+        /// <summary>把寻址键解析为引擎侧加载名；返回假时该资源无法加载。</summary>
+        bool TryResolveLoadName(string address, string assetName, out string loadName);
+
+        IEngineRequest CreateBundle(string bundleName, byte[] data, int priority);
+
+        IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority);
+
+        IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority);
+
+        IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority);
+
+        void UnloadScene(Scene scene);
+    }
+
+    internal enum EEngineResultKind
+    {
+        Bundle = 0,
+        Asset = 1,
+        SubAssets = 2,
+        Scene = 3,
+    }
+
+    /// <summary>
+    /// 真机引擎实现：包创建请求、资源加载请求与场景加载请求的 priority 一律赋值为调用方传入值。
+    /// </summary>
+    public class UnityAssetEngine : IAssetEngine
+    {
+        public virtual bool TryResolveLoadName(string address, string assetName, out string loadName)
+        {
+            loadName = assetName;
+            return !string.IsNullOrEmpty(assetName);
+        }
+
+        public IEngineRequest CreateBundle(string bundleName, byte[] data, int priority)
+        {
+            if (data == null || data.Length == 0)
+            {
+                return new ImmediateRequest(priority, "包体字节为空: " + bundleName);
+            }
+
+            AssetBundleCreateRequest native = AssetBundle.LoadFromMemoryAsync(data);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "包创建请求创建失败: " + bundleName);
+            }
+
+            native.priority = priority; // 优先级透传：本机 AssetBundleCreateRequest.priority
+            return new NativeRequest(native, EEngineResultKind.Bundle, priority, null);
+        }
+
+        public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+        {
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: " + loadName);
+            }
+
+            AssetBundleRequest native = assetType == null
+                ? bundle.LoadAssetAsync(loadName)
+                : bundle.LoadAssetAsync(loadName, assetType);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "资源加载请求创建失败: " + loadName);
+            }
+
+            native.priority = priority; // 优先级透传：本机 AssetBundleRequest.priority
+            return new NativeRequest(native, EEngineResultKind.Asset, priority, null);
+        }
+
+        public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+        {
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: " + loadName);
+            }
+
+            AssetBundleRequest native = assetType == null
+                ? bundle.LoadAssetWithSubAssetsAsync(loadName)
+                : bundle.LoadAssetWithSubAssetsAsync(loadName, assetType);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "子资源加载请求创建失败: " + loadName);
+            }
+
+            native.priority = priority; // 优先级透传：本机 AssetBundleRequest.priority
+            return new NativeRequest(native, EEngineResultKind.SubAssets, priority, null);
+        }
+
+        public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)
+        {
+            UnityEngine.AsyncOperation native = SceneManager.LoadSceneAsync(scenePath, mode);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
+            }
+
+            native.priority = priority; // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
+            return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
+        }
+
+        public void UnloadScene(Scene scene)
+        {
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.UnloadSceneAsync(scene);
+            }
+        }
+    }
+
+    /// <summary>本机异步请求包装：Priority 直接读写底层 UnityEngine.AsyncOperation.priority。</summary>
+    internal sealed class NativeRequest : IEngineRequest
+    {
+        private readonly UnityEngine.AsyncOperation m_Native;
+        private readonly EEngineResultKind m_Kind;
+        private readonly string m_ScenePath;
+
+        public NativeRequest(UnityEngine.AsyncOperation native, EEngineResultKind kind, int priority, string scenePath)
+        {
+            m_Native = native;
+            m_Kind = kind;
+            m_ScenePath = scenePath ?? string.Empty;
+            Priority = priority;
+        }
+
+        public int Priority
+        {
+            get => m_Native.priority;
+            set => m_Native.priority = value;
+        }
+
+        public bool IsDone => m_Native.isDone;
+
+        public bool IsSucceeded
+        {
+            get
+            {
+                if (!m_Native.isDone)
+                {
+                    return false;
+                }
+
+                switch (m_Kind)
+                {
+                    case EEngineResultKind.Bundle:
+                        return Bundle != null;
+                    case EEngineResultKind.Asset:
+                        return BundleRequest?.asset != null;
+                    case EEngineResultKind.SubAssets:
+                        return (BundleRequest?.allAssets?.Length ?? 0) > 0;
+                    case EEngineResultKind.Scene:
+                        return Scene.IsValid();
+                    default:
+                        return true;
+                }
+            }
+        }
+
+        public string Error => IsDone && !IsSucceeded ? "本机异步请求未返回结果" : string.Empty;
+
+        public float Progress => m_Native.progress;
+
+        public AssetBundle Bundle => (m_Native as AssetBundleCreateRequest)?.assetBundle;
+
+        public UnityEngine.Object Result => m_Kind == EEngineResultKind.Bundle ? Bundle : (UnityEngine.Object)BundleRequest?.asset;
+
+        public UnityEngine.Object[] AllResults => BundleRequest?.allAssets ?? Array.Empty<UnityEngine.Object>();
+
+        public Scene Scene => string.IsNullOrEmpty(m_ScenePath) ? default : SceneManager.GetSceneByPath(m_ScenePath);
+
+        public UnityEngine.AsyncOperation NativeOperation => m_Native;
+
+        public bool AllowSceneActivation
+        {
+            set => m_Native.allowSceneActivation = value;
+        }
+
+        private AssetBundleRequest BundleRequest => m_Native as AssetBundleRequest;
+    }
+
+    /// <summary>立即完成的请求：用于编辑器模拟与失败结论；Priority 为记录值。</summary>
+    internal sealed class ImmediateRequest : IEngineRequest
+    {
+        private readonly string m_Error;
+        private int m_Priority;
+        private UnityEngine.Object m_Result;
+        private UnityEngine.Object[] m_AllResults = Array.Empty<UnityEngine.Object>();
+
+        public ImmediateRequest(int priority, string error)
+        {
+            m_Priority = priority;
+            m_Error = error ?? string.Empty;
+        }
+
+        public int Priority
+        {
+            get => m_Priority;
+            set => m_Priority = value;
+        }
+
+        public bool IsDone => true;
+
+        public bool IsSucceeded => m_Error.Length == 0;
+
+        public string Error => m_Error;
+
+        public float Progress => IsSucceeded ? 1f : 0f;
+
+        public AssetBundle Bundle => null;
+
+        public UnityEngine.Object Result => m_Result;
+
+        public UnityEngine.Object[] AllResults => m_AllResults;
+
+        public Scene Scene => default;
+
+        public UnityEngine.AsyncOperation NativeOperation => null;
+
+        public bool AllowSceneActivation
+        {
+            set { }
+        }
+
+        public void SetResult(UnityEngine.Object result)
+        {
+            m_Result = result;
+        }
+
+        public void SetResults(UnityEngine.Object[] results)
+        {
+            m_AllResults = results ?? Array.Empty<UnityEngine.Object>();
+        }
+    }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// 编辑器模拟引擎：按工程资源直读，不读取也不产生任何包体文件。
+    /// 寻址键按默认寻址规则（去扩展名小写相对路径）解析为工程路径；场景仍走本机场景加载。
+    /// </summary>
+    public sealed class EditorAssetEngine : IAssetEngine
+    {
+        private static System.Collections.Generic.Dictionary<string, string> s_PathByKey;
+
+        /// <summary>清空路径缓存；资源新增或改名后由调用方调用。</summary>
+        public static void ResetPathCache()
+        {
+            s_PathByKey = null;
+        }
+
+        public bool TryResolveLoadName(string address, string assetName, out string loadName)
+        {
+            EnsurePathMap();
+            string key = address ?? string.Empty;
+            if (s_PathByKey.TryGetValue(key, out loadName))
+            {
+                return true;
+            }
+
+            if (s_PathByKey.TryGetValue(key.ToLowerInvariant(), out loadName))
+            {
+                return true;
+            }
+
+            loadName = null;
+            return false;
+        }
+
+        public IEngineRequest CreateBundle(string bundleName, byte[] data, int priority)
+        {
+            // 编辑器模拟不产生包体：包创建请求立即成功，既不读磁盘也不写文件。
+            return new ImmediateRequest(priority, null);
+        }
+
+        public IEngineRequest LoadAsset(AssetBundle bundle, string loadName, Type assetType, int priority)
+        {
+            UnityEngine.Object asset = assetType == null
+                ? UnityEditor.AssetDatabase.LoadMainAssetAtPath(loadName)
+                : UnityEditor.AssetDatabase.LoadAssetAtPath(loadName, assetType);
+            var request = new ImmediateRequest(priority, asset == null ? "工程资源不存在: " + loadName : null);
+            request.SetResult(asset);
+            return request;
+        }
+
+        public IEngineRequest LoadSubAssets(AssetBundle bundle, string loadName, Type assetType, int priority)
+        {
+            UnityEngine.Object[] assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(loadName);
+            if (assetType != null && assets != null)
+            {
+                var filtered = new System.Collections.Generic.List<UnityEngine.Object>();
+                for (int i = 0; i < assets.Length; i++)
+                {
+                    if (assets[i] != null && assetType.IsInstanceOfType(assets[i]))
+                    {
+                        filtered.Add(assets[i]);
+                    }
+                }
+
+                assets = filtered.ToArray();
+            }
+
+            var request = new ImmediateRequest(
+                priority,
+                assets == null || assets.Length == 0 ? "工程资源不存在: " + loadName : null);
+            request.SetResults(assets);
+            if (assets != null && assets.Length > 0)
+            {
+                request.SetResult(assets[0]);
+            }
+
+            return request;
+        }
+
+        public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)
+        {
+            UnityEngine.AsyncOperation native = SceneManager.LoadSceneAsync(scenePath, mode);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
+            }
+
+            native.priority = priority; // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
+            return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
+        }
+
+        public void UnloadScene(Scene scene)
+        {
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.UnloadSceneAsync(scene);
+            }
+        }
+
+        private static void EnsurePathMap()
+        {
+            if (s_PathByKey != null)
+            {
+                return;
+            }
+
+            var map = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+            string[] guids = UnityEditor.AssetDatabase.FindAssets(string.Empty, new[] { "Assets" });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (string.IsNullOrEmpty(path) || UnityEditor.AssetDatabase.IsValidFolder(path))
+                {
+                    continue;
+                }
+
+                string normalized = PathUtility.Normalize(path);
+                map[normalized] = normalized;
+                string lower = normalized.ToLowerInvariant();
+                map[lower] = normalized;
+                int dot = lower.LastIndexOf('.');
+                int slash = lower.LastIndexOf('/');
+                if (dot > slash)
+                {
+                    map[lower.Substring(0, dot)] = normalized;
+                }
+            }
+
+            s_PathByKey = map;
+        }
+    }
+#endif
+}

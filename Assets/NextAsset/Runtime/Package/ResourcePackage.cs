@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using NextAsset.AsyncOperation;
+using NextAsset.FileAccess;
+using NextAsset.Manifest;
+using UnityEngine.SceneManagement;
+
+namespace NextAsset.Loading
+{
+    /// <summary>
+    /// 包实例：持有自己的清单、来源组合、包缓存与调度视图，互不共享静态状态。
+    /// 全部加载入口接受寻址键、目标类型与优先级，返回句柄。
+    /// </summary>
+    public sealed class ResourcePackage
+    {
+        private readonly List<ProviderBase> m_Providers = new List<ProviderBase>();
+        private readonly IAssetEngine m_Engine;
+        private readonly LoadingSettings m_Settings;
+        private readonly Func<double> m_Time;
+
+        public ResourcePackage(
+            string packageName,
+            EPackageMode mode,
+            PackageManifest manifest,
+            IFileAccess readOnly,
+            IFileAccess writable,
+            IAssetEngine engine,
+            LoadingSettings settings,
+            Func<double> timeProvider = null)
+        {
+            PackageName = packageName ?? string.Empty;
+            Mode = mode;
+            Manifest = manifest;
+            m_Settings = settings ?? LoadingSettings.Default;
+            m_Engine = engine ?? CreateDefaultEngine(mode);
+            Cache = new BundleCache(m_Engine, readOnly, writable, m_Settings, timeProvider,
+                mode == EPackageMode.EditorSimulation);
+            Scheduler = new PriorityScheduler(m_Settings.RuntimeSettings, timeProvider)
+            {
+                Registry = new SharedWorkRegistry(),
+            };
+            m_Time = timeProvider ?? DefaultTime;
+        }
+
+        public string PackageName { get; }
+
+        public EPackageMode Mode { get; }
+
+        public PackageManifest Manifest { get; }
+
+        public BundleCache Cache { get; }
+
+        /// <summary>本包独占的加载调度视图。</summary>
+        public PriorityScheduler Scheduler { get; }
+
+        public int ProviderCount => m_Providers.Count;
+
+        internal IAssetEngine Engine => m_Engine;
+
+        /// <summary>把寻址键解析为资源条目与所属包条目。</summary>
+        internal bool TryResolveEntry(string address, out AssetEntry entry, out BundleEntry bundle, out string error)
+        {
+            entry = null;
+            bundle = null;
+            error = string.Empty;
+
+            if (Manifest == null)
+            {
+                error = "清单未就绪";
+                return false;
+            }
+
+            if (!Manifest.TryGetAsset(address, out entry) || entry == null)
+            {
+                entry = null;
+                error = "寻址键不存在: " + address;
+                return false;
+            }
+
+            if (entry.BundleIndex < 0 || entry.BundleIndex >= Manifest.Bundles.Length)
+            {
+                error = "包下标越界: " + entry.BundleIndex;
+                entry = null;
+                return false;
+            }
+
+            bundle = Manifest.Bundles[entry.BundleIndex];
+            return true;
+        }
+
+        /// <summary>登记依赖包加载器，使依赖方继承本加载器的有效优先级。</summary>
+        internal void RegisterDependencies(BundleLoader loader, AssetEntry entry)
+        {
+            if (loader == null || entry == null || entry.DependencyBundleIndices == null || Manifest == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
+            {
+                int index = entry.DependencyBundleIndices[i];
+                if (index < 0 || index >= Manifest.Bundles.Length)
+                {
+                    continue;
+                }
+
+                BundleLoader dependency = Cache.GetOrCreate(Manifest.Bundles[index].BundleName);
+                dependency.AddDependent(loader);
+            }
+        }
+
+        /// <summary>
+        /// 请求加载某个包：已加载则同步回调，在途则合并等待者，否则提交一个占用准入槽位的加载操作。
+        /// </summary>
+        internal void RequestLoad(BundleLoader loader, int priority, Action<BundleLoader> onLoaded)
+        {
+            if (loader == null)
+            {
+                onLoaded?.Invoke(null);
+                return;
+            }
+
+            if (loader.IsLoaded && !loader.IsUnloaded)
+            {
+                onLoaded?.Invoke(loader);
+                return;
+            }
+
+            if (loader.Waiting != null)
+            {
+                loader.Waiting.Add(onLoaded);
+                return;
+            }
+
+            loader.Waiting = new List<Action<BundleLoader>> { onLoaded };
+            var operation = new LoadBundleOperation(Cache, loader, priority);
+            operation.AddCompletionCallback(_ =>
+            {
+                List<Action<BundleLoader>> waiting = loader.Waiting;
+                loader.Waiting = null;
+                if (waiting == null)
+                {
+                    return;
+                }
+
+                for (int i = 0; i < waiting.Count; i++)
+                {
+                    waiting[i]?.Invoke(loader);
+                }
+            });
+            Scheduler.Submit(operation, loader.BundleName);
+        }
+
+        public AssetHandle LoadAssetAsync(string address, Type assetType, int priority)
+        {
+            var handle = new AssetHandle(address, priority);
+            Attach(new AssetProvider(this, address, ELoadKind.Asset, assetType, priority), handle);
+            return handle;
+        }
+
+        public SubAssetsHandle LoadSubAssetsAsync(string address, Type assetType, int priority)
+        {
+            var handle = new SubAssetsHandle(address, priority);
+            Attach(new AssetProvider(this, address, ELoadKind.SubAssets, assetType, priority), handle);
+            return handle;
+        }
+
+        public AllAssetsHandle LoadAllAssetsAsync(string address, int priority)
+        {
+            var handle = new AllAssetsHandle(address, priority);
+            Attach(new AssetProvider(this, address, ELoadKind.All, null, priority), handle);
+            return handle;
+        }
+
+        public SceneHandle LoadSceneAsync(string address, LoadSceneMode mode, bool allowActivation, int priority)
+        {
+            var handle = new SceneHandle(address, priority);
+            Attach(new SceneProvider(this, address, address, mode, allowActivation, priority), handle);
+            return handle;
+        }
+
+        public int ForceUnloadUnused()
+        {
+            return Cache.ForceUnloadUnused();
+        }
+
+        /// <summary>收到切场景通知：时间窗收紧为零并立即回收已归零的包。</summary>
+        public void NotifySceneUnloaded()
+        {
+            Cache.OnSceneUnloaded();
+        }
+
+        /// <summary>推进一帧：先做加载准入与推进，再消费完成请求，最后推进延迟卸载。</summary>
+        public void Tick()
+        {
+            Scheduler.Tick();
+            ResolvePending();
+            Cache.Tick();
+        }
+
+        /// <summary>销毁包：释放该包全部提供者与包加载器，不影响其他包。</summary>
+        public void Destroy()
+        {
+            ProviderBase[] providers = m_Providers.ToArray();
+            for (int i = 0; i < providers.Length; i++)
+            {
+                var handles = new List<HandleBase>(providers[i].Handles);
+                for (int h = 0; h < handles.Count; h++)
+                {
+                    handles[h].Invalidate("资源包已销毁");
+                    providers[i].ReleaseHandle(handles[h]);
+                }
+            }
+
+            m_Providers.Clear();
+            Cache.ForceUnloadUnused();
+        }
+
+        private void Attach(ProviderBase provider, HandleBase handle)
+        {
+            m_Providers.Add(provider);
+            provider.AttachHandle(handle);
+            provider.Provide();
+        }
+
+        private void ResolvePending()
+        {
+            ProviderBase[] snapshot = m_Providers.ToArray();
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                snapshot[i].TryResolveRequest();
+            }
+
+            for (int i = m_Providers.Count - 1; i >= 0; i--)
+            {
+                if (m_Providers[i].IsDestroyed)
+                {
+                    m_Providers.RemoveAt(i);
+                }
+            }
+        }
+
+        private static double DefaultTime()
+        {
+            return UnityEngine.Time.realtimeSinceStartupAsDouble;
+        }
+
+        private static IAssetEngine CreateDefaultEngine(EPackageMode mode)
+        {
+#if UNITY_EDITOR
+            if (mode == EPackageMode.EditorSimulation)
+            {
+                return new EditorAssetEngine();
+            }
+#endif
+            return new UnityAssetEngine();
+        }
+    }
+}

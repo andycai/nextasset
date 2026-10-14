@@ -1,0 +1,352 @@
+using System;
+using System.Collections.Generic;
+using NextAsset.Manifest;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace NextAsset.Loading
+{
+    /// <summary>提供者的加载种类：主资源、子资源集合、包内全部资源。</summary>
+    public enum ELoadKind
+    {
+        Asset = 0,
+        SubAssets = 1,
+        All = 2,
+    }
+
+    /// <summary>
+    /// 提供者基类：按寻址键共享同一实例，承载句柄引用计数与优先级上报。
+    /// 引用归零时通知包加载器，并销毁自身。
+    /// </summary>
+    public abstract class ProviderBase
+    {
+        private readonly List<HandleBase> m_Handles = new List<HandleBase>();
+        private bool m_Provided;
+        private bool m_Destroyed;
+
+        protected ProviderBase(string address, int priority)
+        {
+            Address = address ?? string.Empty;
+            BasePriority = priority;
+        }
+
+        /// <summary>共享键：寻址键。</summary>
+        public string Address { get; }
+
+        /// <summary>创建时调用方给出的优先级。</summary>
+        public int BasePriority { get; }
+
+        /// <summary>被多少个句柄引用。</summary>
+        public int RefCount => m_Handles.Count;
+
+        public bool IsDestroyed => m_Destroyed;
+
+        public bool IsSucceeded { get; private set; }
+
+        public bool IsFailed { get; private set; }
+
+        public string Error { get; private set; } = string.Empty;
+
+        /// <summary>是否为已完成（成功或失败）。</summary>
+        public bool IsResolved => IsSucceeded || IsFailed;
+
+        /// <summary>关联的包加载器；未关联时为空。</summary>
+        internal BundleLoader Loader { get; set; }
+
+        /// <summary>当前引擎请求；完成后保留引用供激活等后续操作使用。</summary>
+        internal IEngineRequest Request { get; set; }
+
+        internal IReadOnlyList<HandleBase> Handles => m_Handles;
+
+        /// <summary>有效优先级：其全部句柄优先级的最大值，不低于创建优先级。</summary>
+        internal int MaxHandlePriority
+        {
+            get
+            {
+                int best = BasePriority;
+                for (int i = 0; i < m_Handles.Count; i++)
+                {
+                    if (m_Handles[i].Priority > best)
+                    {
+                        best = m_Handles[i].Priority;
+                    }
+                }
+
+                return best;
+            }
+        }
+
+        internal void AttachHandle(HandleBase handle)
+        {
+            if (handle == null)
+            {
+                return;
+            }
+
+            if (!m_Handles.Contains(handle))
+            {
+                m_Handles.Add(handle);
+            }
+
+            handle.Provider = this;
+            Loader?.RefreshPriority();
+        }
+
+        internal void ReleaseHandle(HandleBase handle)
+        {
+            if (handle == null)
+            {
+                return;
+            }
+
+            m_Handles.Remove(handle);
+            if (m_Handles.Count > 0)
+            {
+                Loader?.RefreshPriority();
+                return;
+            }
+
+            BundleLoader loader = Loader;
+            Loader = null;
+            loader?.RemoveProvider(this);
+            OnDestroy();
+            m_Destroyed = true;
+        }
+
+        /// <summary>开始提供：幂等，只执行一次。</summary>
+        internal void Provide()
+        {
+            if (m_Provided)
+            {
+                return;
+            }
+
+            m_Provided = true;
+            OnProvide();
+        }
+
+        protected abstract void OnProvide();
+
+        protected virtual void OnDestroy()
+        {
+        }
+
+        /// <summary>场景提供者覆写：允许延迟激活。</summary>
+        internal virtual void AllowActivation()
+        {
+        }
+
+        /// <summary>场景提供者覆写：卸载场景。</summary>
+        internal virtual void UnloadScene()
+        {
+        }
+
+        /// <summary>把结果应用到全部关联句柄。</summary>
+        protected abstract void ApplyResult(IEngineRequest request);
+
+        /// <summary>
+        /// 请求完成时消费结果：未完成返回假；已完成返回真并置成功或失败。
+        /// 幂等：重复调用不重复应用结果。
+        /// </summary>
+        internal bool TryResolveRequest()
+        {
+            if (IsResolved)
+            {
+                return true;
+            }
+
+            IEngineRequest request = Request;
+            if (request == null || !request.IsDone)
+            {
+                return false;
+            }
+
+            if (!request.IsSucceeded)
+            {
+                MarkFailed(request.Error);
+                return true;
+            }
+
+            ApplyResult(request);
+            MarkSucceeded();
+            return true;
+        }
+
+        internal void MarkSucceeded()
+        {
+            IsSucceeded = true;
+            IsFailed = false;
+            Error = string.Empty;
+            for (int i = 0; i < m_Handles.Count; i++)
+            {
+                m_Handles[i].MarkSucceeded();
+            }
+        }
+
+        internal void MarkFailed(string error)
+        {
+            IsSucceeded = false;
+            IsFailed = true;
+            Error = string.IsNullOrEmpty(error) ? "加载失败" : error;
+            for (int i = 0; i < m_Handles.Count; i++)
+            {
+                m_Handles[i].MarkFailed(Error);
+            }
+        }
+    }
+
+    /// <summary>单资源、子资源与全部资源共用的提供者。</summary>
+    public sealed class AssetProvider : ProviderBase
+    {
+        private readonly ResourcePackage m_Package;
+        private readonly ELoadKind m_Kind;
+        private readonly Type m_AssetType;
+        private string m_AssetName = string.Empty;
+
+        public AssetProvider(ResourcePackage package, string address, ELoadKind kind, Type assetType, int priority)
+            : base(address, priority)
+        {
+            m_Package = package;
+            m_Kind = kind;
+            m_AssetType = assetType;
+        }
+
+        public ELoadKind Kind => m_Kind;
+
+        protected override void OnProvide()
+        {
+            if (m_Package == null)
+            {
+                MarkFailed("提供者未关联资源包");
+                return;
+            }
+
+            if (!m_Package.TryResolveEntry(Address, out AssetEntry entry, out BundleEntry bundle, out string error))
+            {
+                MarkFailed(error);
+                return;
+            }
+
+            m_AssetName = entry.AssetName;
+            Loader = m_Package.Cache.GetOrCreate(bundle.BundleName);
+            Loader.AddProvider(this);
+            m_Package.RegisterDependencies(Loader, entry);
+            Loader.RefreshPriority();
+            m_Package.RequestLoad(Loader, MaxHandlePriority, OnLoaderReady);
+        }
+
+        private void OnLoaderReady(BundleLoader loader)
+        {
+            if (loader == null || loader.IsFailed)
+            {
+                MarkFailed(loader == null ? "包加载器为空" : loader.Error);
+                return;
+            }
+
+            if (!m_Package.Engine.TryResolveLoadName(Address, m_AssetName, out string loadName))
+            {
+                MarkFailed("无法解析包内加载名: " + Address);
+                return;
+            }
+
+            int priority = MaxHandlePriority;
+            Request = m_Kind == ELoadKind.Asset
+                ? m_Package.Engine.LoadAsset(null, loadName, m_AssetType, priority)
+                : m_Package.Engine.LoadSubAssets(null, loadName, m_AssetType, priority);
+
+            TryResolveRequest();
+        }
+
+        protected override void ApplyResult(IEngineRequest request)
+        {
+            for (int i = 0; i < Handles.Count; i++)
+            {
+                HandleBase handle = Handles[i];
+                if (handle is AssetHandle asset)
+                {
+                    asset.Asset = request.Result;
+                }
+                else if (handle is SubAssetsHandle sub)
+                {
+                    sub.SubAssets = request.AllResults;
+                }
+                else if (handle is AllAssetsHandle all)
+                {
+                    all.AllAssets = request.AllResults;
+                }
+            }
+        }
+    }
+
+    /// <summary>场景提供者：延迟激活与卸载。</summary>
+    public sealed class SceneProvider : ProviderBase
+    {
+        private readonly ResourcePackage m_Package;
+        private readonly LoadSceneMode m_Mode;
+        private bool m_AllowActivation;
+
+        public SceneProvider(ResourcePackage package, string address, string scenePath, LoadSceneMode mode, bool allowActivation, int priority)
+            : base(address, priority)
+        {
+            m_Package = package;
+            ScenePath = scenePath ?? string.Empty;
+            m_Mode = mode;
+            m_AllowActivation = allowActivation;
+        }
+
+        public string ScenePath { get; }
+
+        protected override void OnProvide()
+        {
+            if (m_Package == null)
+            {
+                MarkFailed("提供者未关联资源包");
+                return;
+            }
+
+            Request = m_Package.Engine.LoadScene(ScenePath, m_Mode, MaxHandlePriority);
+            if (!m_AllowActivation)
+            {
+                Request.AllowSceneActivation = false;
+            }
+
+            TryResolveRequest();
+        }
+
+        internal override void AllowActivation()
+        {
+            m_AllowActivation = true;
+            if (Request != null)
+            {
+                Request.AllowSceneActivation = true;
+            }
+
+            for (int i = 0; i < Handles.Count; i++)
+            {
+                if (Handles[i] is SceneHandle scene)
+                {
+                    scene.IsActivated = true;
+                }
+            }
+        }
+
+        internal override void UnloadScene()
+        {
+            IEngineRequest request = Request;
+            m_Package?.Engine.UnloadScene(request != null ? request.Scene : default);
+        }
+
+        protected override void ApplyResult(IEngineRequest request)
+        {
+            for (int i = 0; i < Handles.Count; i++)
+            {
+                if (Handles[i] is SceneHandle handle)
+                {
+                    handle.Scene = request.Scene;
+                    handle.NativeOperation = request.NativeOperation;
+                    handle.IsActivated = m_AllowActivation;
+                }
+            }
+        }
+    }
+}

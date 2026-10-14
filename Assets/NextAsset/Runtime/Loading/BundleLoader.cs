@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+
+namespace NextAsset.Loading
+{
+    /// <summary>
+    /// 包加载器：一个包文件对应一个实例，承载提供者引用计数、有效优先级与延迟卸载时间点。
+    /// 有效优先级取其全部关联提供者的最大值，并继承依赖它的加载器的有效优先级。
+    /// </summary>
+    public sealed class BundleLoader
+    {
+        private readonly List<ProviderBase> m_Providers = new List<ProviderBase>();
+        private readonly List<BundleLoader> m_Dependents = new List<BundleLoader>();
+
+        public BundleLoader(string bundleName)
+        {
+            BundleName = bundleName ?? string.Empty;
+        }
+
+        public string BundleName { get; }
+
+        /// <summary>被多少个提供者引用。</summary>
+        public int ProviderCount => m_Providers.Count;
+
+        public bool IsLoaded { get; internal set; }
+
+        public bool IsFailed { get; internal set; }
+
+        public bool IsUnloaded { get; internal set; }
+
+        public string Error { get; internal set; } = string.Empty;
+
+        /// <summary>实际解析次数：每次从来源读取并创建包体加一。</summary>
+        public int ParseCount { get; internal set; }
+
+        /// <summary>有效优先级：提供者与依赖方优先级的最大值。</summary>
+        public int EffectivePriority { get; private set; }
+
+        /// <summary>延迟卸载到期时间；正无穷表示未安排卸载。</summary>
+        public double UnloadAt { get; internal set; } = double.PositiveInfinity;
+
+        public byte[] Payload { get; internal set; }
+
+        /// <summary>等待本包加载完成的回调；为空表示没有在途加载。</summary>
+        internal List<Action<BundleLoader>> Waiting { get; set; }
+
+        internal IReadOnlyList<ProviderBase> Providers => m_Providers;
+
+        internal void AddProvider(ProviderBase provider)
+        {
+            if (provider == null || m_Providers.Contains(provider))
+            {
+                return;
+            }
+
+            m_Providers.Add(provider);
+            UnloadAt = double.PositiveInfinity;
+            RefreshPriority();
+        }
+
+        internal void RemoveProvider(ProviderBase provider)
+        {
+            if (provider == null)
+            {
+                return;
+            }
+
+            m_Providers.Remove(provider);
+            RefreshPriority();
+        }
+
+        internal void AddDependent(BundleLoader dependent)
+        {
+            if (dependent == null || ReferenceEquals(dependent, this) || m_Dependents.Contains(dependent))
+            {
+                return;
+            }
+
+            m_Dependents.Add(dependent);
+            RefreshPriority();
+        }
+
+        internal void RemoveDependent(BundleLoader dependent)
+        {
+            m_Dependents.Remove(dependent);
+            RefreshPriority();
+        }
+
+        /// <summary>重算有效优先级：取全部提供者与依赖方的最大值。</summary>
+        internal int RefreshPriority()
+        {
+            int best = int.MinValue;
+            for (int i = 0; i < m_Providers.Count; i++)
+            {
+                best = Math.Max(best, m_Providers[i].MaxHandlePriority);
+            }
+
+            for (int i = 0; i < m_Dependents.Count; i++)
+            {
+                best = Math.Max(best, m_Dependents[i].EffectivePriority);
+            }
+
+            if (best != int.MinValue)
+            {
+                EffectivePriority = best;
+            }
+
+            return EffectivePriority;
+        }
+    }
+}
