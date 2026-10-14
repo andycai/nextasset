@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-manifest
-version: 3
+version: 4
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-manifest-design.md
-design_version: 3
+design_version: 4
 ---
 
 # 计划：Manifest（清单格式、寻址与版本文件）

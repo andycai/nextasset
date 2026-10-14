@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-manifest
-version: 3
+version: 4
 status: approved
-approved_at: 2026-10-14T14:08:25Z
+approved_at: 2026-10-14T14:32:56Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-manifest-frd.md
 frd_version: 1
 depends_on:
@@ -64,6 +64,7 @@ verification:
 
 包条目字段：包名、文件哈希、文件大小、包内主资源寻址键数组、标签数组。
 - 包产物文件名由包名派生：构建期以包名作为产物文件名写出，不附加扩展名；运行时与下载均以包名定位包文件。因此「文件名」不是清单中的独立字段，而是已存储的包名的确定性函数，满足 FRD REQ-2 对包文件名可被描述的要求。
+- 包条目的「文件哈希」算法口径统一为 CRC32（与 foundation 切片的 `CRC32` 工具一致），以 8 位小写十六进制文本写入，校验端按大小写不敏感比较；构建、下载、加载三个切片共用这一口径。选择 CRC32 的理由：满足「可检出传输损坏」的验收要求，算法已在 foundation 切片实现、无新增代码，且在小游戏平台上无加密库可用性风险。
 
 清单不包含构建时间、构建机信息等非运行期必需字段。
 
@@ -124,6 +125,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Runtime/Manifest`、`Assets/NextAsset/Tests/EditMode/Manifest`
 - `depends_on`：`nextasset-foundation`
 - `verification`：VS2 运行 Manifest 的 EditMode 测试。
+- 版本 4 变更：规定包条目文件哈希使用 CRC32 小写八位十六进制，作为构建、下载与加载的跨切片统一口径。
 - 版本 3 变更：显式规定包产物文件名等于包名（不含扩展名），清单不再需要独立的「文件名」字段；本切片与下载、加载切片共用这一约定。
 - 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 

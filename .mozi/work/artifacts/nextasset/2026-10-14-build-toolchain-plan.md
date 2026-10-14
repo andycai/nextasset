@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-build-toolchain
-version: 2
+version: 3
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-build-toolchain-design.md
-design_version: 2
+design_version: 3
 ---
 
 # 计划：BuildToolchain（资源收集、打包构建与编辑器模拟清单）
@@ -25,7 +25,7 @@ design_version: 2
 - 目标：把一组资源按策略划分为包集合。
 - 前置依赖：T-01。
 - 范围：`Assets/NextAsset/Editor/Collector/BundlePackStrategies.cs`。
-- 做法：整目录一包取组名作包名并收全部资源；每资源一包取资源相对路径作包名；按目录层级合并取资源相对路径第一级目录名作包名并合并同组资源。
+- 做法：整目录一包取组名作包名并收全部资源；每资源一包取资源相对路径把 `/` 替换为 `_` 作包名；按目录层级合并取资源相对路径第一级目录名作包名并合并同组资源。
 - 完成定义 DoD：三种策略分别对同一组测试资源产出的包划分符合定义，包数与包内资源集合可断言。
 - 验证：VS4，由 CollectorTests 断言 AC-1、AC-2、AC-3。
 

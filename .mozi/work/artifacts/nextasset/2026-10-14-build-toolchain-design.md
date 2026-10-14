@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-build-toolchain
-version: 2
+version: 3
 status: approved
-approved_at: 2026-10-14T13:49:01Z
+approved_at: 2026-10-14T14:32:56Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-build-toolchain-frd.md
 frd_version: 1
 depends_on:
@@ -67,6 +67,10 @@ verification:
 - 整目录一包：该组收集到的全部资源进入一个包，包名取组名。
 - 每资源一包：每个资源单独成包，包名取资源相对路径。
 - 按目录层级合并：按资源相对路径的第一级目录分组合并，包名取该目录名。
+- 按目录层级合并：按资源相对路径的第一级目录分组合并，包名取该目录名。
+- 包名规范：三种策略产出的包名都必须是安全单段名——非空、不含 `/` 与 `\`、不含双点。整目录一包取组名；按目录层级合并取第一级目录名；每资源一包取资源相对路径并把 `/` 替换为 `_`（保留扩展名，避免同一目录内同基名不同类型的资源被并成同一个包名）。收集阶段校验包名合法性并检测跨包重名，违反即收集失败，不做静默改写。
+- 包产物文件名必须正好等于包名：不追加扩展名、不做二次改写。该约定与 manifest 设计一致，下载与加载切片据此以包名定位包文件。
+- 写入 `BundleEntry.FileHash` 时必须使用 manifest 设计规定的哈希口径（CRC32，8 位小写十六进制文本）；与下载切片的校验口径必须一致，否则所有包在下载校验阶段失败。
 
 ### 寻址规则契约
 
@@ -134,6 +138,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Editor`、`Assets/NextAsset/Runtime/EditorBridge`、`Assets/NextAsset/Tests/EditMode/BuildToolchain`、`Tools/ci`
 - `depends_on`：`nextasset-foundation`、`nextasset-manifest`
 - `verification`：VS4 运行构建工具的 EditMode 测试；VGATE 运行行数门禁。
+- 版本 3 变更：规定包名为安全单段名（每资源一包把 `/` 替换为 `_`），包产物文件名等于包名（不追加扩展名），并明确文件哈希使用 manifest 设计的 CRC32 口径。
 - 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
