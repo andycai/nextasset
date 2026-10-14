@@ -1,1 +1,0 @@
-/Users/andy/Workspace/github/andycai/mozi/.mozi/packages/mozi/agents/mozi/code-reviewer.md

@@ -55,3 +55,7 @@ crashlytics-build.properties
 
 # Isolated worktrees (mozi-worktree convention)
 .worktrees/
+
+# Agent tooling (local symlink trees, machine-specific)
+.agents/
+.claude/
