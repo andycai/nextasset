@@ -1,12 +1,6 @@
-// 集成期启用的跨切片契约测试（当前以 .disabled 后缀保留，Unity 不编译）。
-//
-// 启用方式：当下载切片（na/s6-download-system，或已含 Assets/NextAsset/Runtime/Download 的 main）
-// 集成到本切片后，把本文件重命名为 DownloadHashContractTests.cs 并去掉文件扩展名，即可由
-// Assets/NextAsset/Tests/EditMode/BuildToolchain/NextAsset.BuildToolchain.Tests.asmdef 编译
-// （该 asmdef 已引用 NextAsset.Runtime，而 Download 位于 Runtime 内，无需新增程序集引用）。
-//
-// 保留原因：本切片 base（9d7222a）不含 Download 程序集，直接编译会引用失败；
-// 当前生效的算法等价断言见 CollectorTests.BundleFileHash_MatchesDownloadHashAlgorithm。
+// 跨切片契约测试：构建期写出的 BundleEntry.FileHash 与下载切片的校验算法必须一致。
+// 直接引用 NextAsset.Download.DownloadHash（位于 Runtime，测试程序集已引用 NextAsset.Runtime），
+// 让两端口径不一致在测试阶段失败，而不是留到真机下载校验时才暴露。
 using System.Collections.Generic;
 using System.IO;
 using NextAsset.Editor.Build;
