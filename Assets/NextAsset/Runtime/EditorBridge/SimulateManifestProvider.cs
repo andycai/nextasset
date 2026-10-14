@@ -21,8 +21,6 @@ namespace NextAsset.EditorBridge
             m_TimestampProvider = timestampProvider ?? (path => 0L);
         }
 
-        public bool IsEditorSimulateMode => m_IsEditorSimulateMode;
-
         /// <summary>非编辑器模拟模式、缓存缺失或时间戳失效时返回失败，由加载切片决定回退行为。</summary>
         public bool TryGetManifest(string bundleName, out byte[] manifestBytes)
         {

@@ -10,6 +10,7 @@ using NextAsset.AsyncOperation;
 using NextAsset.FileAccess;
 using NextAsset.Manifest;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.TestTools;
 
 namespace NextAsset.Download.Smoke
@@ -84,16 +85,20 @@ namespace NextAsset.Download.Smoke
             }
         }
 
+        /// <summary>
+        /// 推进直到完成。上限按真实时间而非帧数：本用例依赖回环 HTTP 往返，
+        /// 帧数上限在快速帧或并行负载下会先于网络往返耗尽，导致偶发失败。
+        /// </summary>
         private static IEnumerator RunUntilDone(AsyncOperationBase operation, Action tick)
         {
-            int guard = 0;
-            while (!operation.IsDone && guard++ < 900)
+            float deadline = Time.realtimeSinceStartup + 60f;
+            while (!operation.IsDone && Time.realtimeSinceStartup < deadline)
             {
                 tick();
                 yield return null;
             }
 
-            Assert.IsTrue(operation.IsDone, "操作在限定帧数内未完成：" + operation.Error);
+            Assert.IsTrue(operation.IsDone, "操作在限定时间内未完成：" + operation.Error);
         }
 
         // AC-16 / REQ-13 / REQ-14：请求版本、更新清单、构造下载器三步可独立观测，任一步失败不隐式执行后续步骤。

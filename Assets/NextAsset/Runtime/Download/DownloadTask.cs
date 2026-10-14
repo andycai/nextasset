@@ -170,9 +170,6 @@ namespace NextAsset.Download
             }
         }
 
-        /// <summary>重试已用次数；首次请求不计入。</summary>
-        public int RetryAttempts => m_RetryAttempts;
-
         public void AddRequester(string requesterId, int priority)
         {
             if (string.IsNullOrEmpty(requesterId))
@@ -504,10 +501,5 @@ namespace NextAsset.Download
                 && task.RemoveRequester(requesterId);
         }
 
-        public bool TryGet(string bundleName, out DownloadTask task)
-        {
-            task = null;
-            return !string.IsNullOrEmpty(bundleName) && m_Tasks.TryGetValue(bundleName, out task);
-        }
     }
 }

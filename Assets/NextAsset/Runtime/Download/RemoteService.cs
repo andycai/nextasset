@@ -47,21 +47,21 @@ namespace NextAsset.Download
         }
     }
 
-    /// <summary>请求远端版本号的原语：把响应体解析为版本字符串，失败时给出失败结论。</summary>
-    public sealed class RemoteVersionOperation : AsyncOperationBase
+    /// <summary>
+    /// 单次远端请求的公共骨架：发起、查询、失败传播与完成回调。
+    /// 版本号与清单两个原语共用同一生命周期，差异只在地址与完成后的处理。
+    /// </summary>
+    public abstract class RemoteRequestOperation : AsyncOperationBase
     {
-        private readonly RemoteService m_Service;
         private readonly IDownloadBackend m_Backend;
+        private readonly string m_Label;
         private string m_RequestId;
 
-        public RemoteVersionOperation(RemoteService service, IDownloadBackend backend)
+        protected RemoteRequestOperation(IDownloadBackend backend, string label)
         {
-            m_Service = service ?? throw new ArgumentNullException(nameof(service));
             m_Backend = backend ?? throw new ArgumentNullException(nameof(backend));
+            m_Label = label ?? string.Empty;
         }
-
-        /// <summary>解析出的版本字符串；未成功时为空。</summary>
-        public string Version { get; private set; } = string.Empty;
 
         /// <summary>开始请求；重复调用无副作用。</summary>
         public void Begin()
@@ -69,15 +69,21 @@ namespace NextAsset.Download
             Start();
         }
 
+        /// <summary>请求地址，在发起时求值。</summary>
+        protected abstract string BuildUrl();
+
+        /// <summary>请求成功完成后消费响应体；由子类决定进度与成功或失败。</summary>
+        protected abstract void OnCompleted(byte[] data);
+
         protected override void OnStart()
         {
-            if (m_Backend.TryStart(m_Service.GetVersionUrl(), 0L, out string requestId, out string error))
+            if (m_Backend.TryStart(BuildUrl(), 0L, out string requestId, out string error))
             {
                 m_RequestId = requestId;
                 return;
             }
 
-            SetFailed("发起版本请求失败：" + error);
+            SetFailed(m_Label + "请求发起失败：" + error);
         }
 
         public void Tick()
@@ -90,14 +96,14 @@ namespace NextAsset.Download
             if (!m_Backend.TryQuery(m_RequestId, out DownloadBackendProgress progress, out string queryError))
             {
                 m_RequestId = null;
-                SetFailed("查询版本请求失败：" + queryError);
+                SetFailed(m_Label + "请求查询失败：" + queryError);
                 return;
             }
 
             if (progress.Status == EDownloadBackendStatus.Failed)
             {
                 m_RequestId = null;
-                SetFailed("版本请求失败：" + progress.Error);
+                SetFailed(m_Label + "请求失败：" + progress.Error);
                 return;
             }
 
@@ -108,7 +114,37 @@ namespace NextAsset.Download
             }
 
             m_RequestId = null;
-            string version = Encoding.UTF8.GetString(progress.Data).Trim();
+            OnCompleted(progress.Data);
+        }
+
+        protected override void OnUpdate()
+        {
+            Tick();
+        }
+    }
+
+    /// <summary>请求远端版本号的原语：把响应体解析为版本字符串，失败时给出失败结论。</summary>
+    public sealed class RemoteVersionOperation : RemoteRequestOperation
+    {
+        private readonly RemoteService m_Service;
+
+        public RemoteVersionOperation(RemoteService service, IDownloadBackend backend)
+            : base(backend, "版本")
+        {
+            m_Service = service ?? throw new ArgumentNullException(nameof(service));
+        }
+
+        /// <summary>解析出的版本字符串；未成功时为空。</summary>
+        public string Version { get; private set; } = string.Empty;
+
+        protected override string BuildUrl()
+        {
+            return m_Service.GetVersionUrl();
+        }
+
+        protected override void OnCompleted(byte[] data)
+        {
+            string version = Encoding.UTF8.GetString(data).Trim();
             if (version.Length == 0)
             {
                 SetFailed("版本响应为空");
@@ -118,11 +154,6 @@ namespace NextAsset.Download
             Version = version;
             SetProgress(1f);
             SetSucceeded();
-        }
-
-        protected override void OnUpdate()
-        {
-            Tick();
         }
     }
 }
