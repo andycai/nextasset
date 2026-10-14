@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-build-toolchain
-version: 3
+version: 4
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-build-toolchain-design.md
-design_version: 3
+design_version: 4
 ---
 
 # 计划：BuildToolchain（资源收集、打包构建与编辑器模拟清单）

@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-build-toolchain
-version: 3
+version: 4
 status: approved
-approved_at: 2026-10-14T14:32:56Z
+approved_at: 2026-10-14T14:35:24Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-build-toolchain-frd.md
 frd_version: 1
 depends_on:
@@ -110,6 +110,8 @@ verification:
 
 门禁脚本统计运行时代码行数与编辑器代码行数：运行时超出上限以非零状态结束；编辑器超出上限打印告警但以零状态结束。上限值取自脚本内常量，与设计约束一致。
 
+三个运行时预算按目录区分：平台适配目录为 `Assets/NextAsset/Runtime/Platforms`（注意目录名是复数 `Platforms`），运行时核心 = 运行时总计减去平台适配目录；核心上限 7200、平台适配上限 800、总计上限 8000。三个上限各自独立判定，任一超出即以非零状态结束。
+
 ## 文件地图
 
 | 文件 | 职责 |
@@ -138,6 +140,7 @@ verification:
 - `allowed_paths`：`Assets/NextAsset/Editor`、`Assets/NextAsset/Runtime/EditorBridge`、`Assets/NextAsset/Tests/EditMode/BuildToolchain`、`Tools/ci`
 - `depends_on`：`nextasset-foundation`、`nextasset-manifest`
 - `verification`：VS4 运行构建工具的 EditMode 测试；VGATE 运行行数门禁。
+- 版本 4 变更：明确行数门禁的平台适配目录为 `Runtime/Platforms`（复数），核心行数 = 运行时总计 − 平台适配，三个上限独立判定。
 - 版本 3 变更：规定包名为安全单段名（每资源一包把 `/` 替换为 `_`），包产物文件名等于包名（不追加扩展名），并明确文件哈希使用 manifest 设计的 CRC32 口径。
 - 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
