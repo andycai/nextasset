@@ -1,9 +1,9 @@
 ---
 artifact_type: design
 feature_id: nextasset-platform-adapters
-version: 2
+version: 3
 status: approved
-approved_at: 2026-10-14T13:49:01Z
+approved_at: 2026-10-14T14:07:00Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-platform-adapters-frd.md
 frd_version: 1
 depends_on:
@@ -75,13 +75,13 @@ WebGL 桥接的存在性判断与读取依赖浏览器缓存与远端，写入�
 
 | 文件 | 职责 |
 |---|---|
-| `Assets/NextAsset/Runtime/Platforms/PlatformBridge.cs` | 桥接接口与不可用结果类型 |
 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | 按条件编译与运行时环境选择桥接 |
 | `Assets/NextAsset/Runtime/Platforms/WechatPlatformBridge.cs` | 微信小游戏桥接：文件接口与网络请求 |
 | `Assets/NextAsset/Runtime/Platforms/DouyinPlatformBridge.cs` | 抖音小游戏桥接：文件接口与网络请求 |
 | `Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs` | WebGL 桥接：只读与网络，不落盘 |
-| `Assets/NextAsset/Runtime/Platforms/DefaultPlatformBridge.cs` | 默认桥接：全部能力返回不可用 |
 | `Assets/NextAsset/Tests/EditMode/Platforms/NextAsset.Platforms.Tests.asmdef` | 测试程序集定义 |
+
+桥接接口与其默认（不可用）实现由 `nextasset-file-access` 切片提供，位于 `Assets/NextAsset/Runtime/FileAccess/IPlatformBridge.cs`（接口 `IPlatformBridge` 与默认实现 `UnavailablePlatformBridge`）。本切片不重复定义接口，也不重复定义默认桥接，只负责选择逻辑与三个平台实现。
 | `Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs` | 默认桥接不可用语义、选择结果与无平台定义下的编译路径 |
 
 ## 执行边界
@@ -89,6 +89,7 @@ WebGL 桥接的存在性判断与读取依赖浏览器缓存与远端，写入�
 - `allowed_paths`：`Assets/NextAsset/Runtime/Platforms`、`Assets/NextAsset/Tests/EditMode/Platforms`
 - `depends_on`：`nextasset-file-access`、`nextasset-download-system`
 - `verification`：VS7 运行平台桥接的 EditMode 测试（默认桥接与选择逻辑）；平台真机行为为人工验证项。
+- 版本 3 变更：桥接接口与默认（不可用）桥接的归属统一到 `nextasset-file-access` 切片（`Runtime/FileAccess/IPlatformBridge.cs`），本切片不再重复定义 `PlatformBridge.cs` 与 `DefaultPlatformBridge.cs`，避免同一装配内出现两套桥接契约。
 - 版本 2 变更：验证命令移除 `-quit`（Unity Test Framework 1.1.33 下 `-quit` 与 `-runTests` 互斥，编辑器会在测试执行前退出，导致退出码 0 但不执行任何测试、也不产出结果文件）。
 
 ## 需求与验收映射
@@ -105,12 +106,12 @@ WebGL 桥接的存在性判断与读取依赖浏览器缓存与远端，写入�
 | AC-4 | WebGL 契约 | `Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs` | VS7 |
 | REQ-5 | WebGL 契约 | `Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs` | VS7 |
 | AC-5 | WebGL 契约 | `Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs` | VS7 |
-| REQ-6 | 平台选择契约 | `Assets/NextAsset/Runtime/Platforms/DefaultPlatformBridge.cs` | VS7 |
-| AC-6 | 平台选择契约 | `Assets/NextAsset/Runtime/Platforms/DefaultPlatformBridge.cs` | VS7 |
+| REQ-6 | 平台选择契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | VS7 |
+| AC-6 | 平台选择契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | VS7 |
 | REQ-7 | 桥接契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | VS7 |
 | AC-7 | 桥接契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | VS7 |
-| REQ-8 | 不可用语义契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridge.cs` | VS7 |
-| AC-8 | 不可用语义契约 | `Assets/NextAsset/Runtime/Platforms/DefaultPlatformBridge.cs` | VS7 |
+| REQ-8 | 不可用语义契约 | `Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs` | VS7 |
+| AC-8 | 不可用语义契约 | `Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs` | VS7 |
 | REQ-9 | 真机验证契约 | `Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs` | VS7 |
 | AC-9 | 真机验证契约 | `Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs` | VS7 |
 
