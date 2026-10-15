@@ -5,7 +5,7 @@ using NextAsset.Manifest;
 
 namespace NextAsset.Loading
 {
-    /// <summary>全局包注册表与驱动入口；除注册表外不持有共享状态。</summary>
+    /// <summary>全局包注册表与驱动入口：宿主每帧调用 <see cref="Tick"/> 推进各包的加载准入、请求消费与延迟卸载。</summary>
     public static class NextAssetSystem
     {
         private static readonly Dictionary<string, ResourcePackage> s_Packages =
