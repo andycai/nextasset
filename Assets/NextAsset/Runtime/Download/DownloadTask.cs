@@ -367,7 +367,7 @@ namespace NextAsset.Download
             }
 
             m_State = EDownloadTaskState.Writing;
-            DeleteFileIfExists(TargetPath); // 同名文件存在时先删后写。
+            // 直接覆盖写：同名文件由写入实现截断，避免先删后写时写失败会连已被校验通过的旧包体一起丢掉。
             FileAccessResult write = m_Writable.WriteAllBytes(TargetPath, content);
             if (!write.Success)
             {
