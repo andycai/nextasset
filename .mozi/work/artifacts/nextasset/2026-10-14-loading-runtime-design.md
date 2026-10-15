@@ -1,7 +1,7 @@
 ---
 artifact_type: design
 feature_id: nextasset-loading-runtime
-version: 2
+version: 3
 status: approved
 approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-loading-runtime-frd.md
@@ -108,7 +108,7 @@ verification:
 ## 文件地图
 
 | 文件 | 职责 |
-|---|---|
+| --- | --- |
 | `Assets/NextAsset/Runtime/Loading/HandleBase.cs` | 句柄基类：状态、进度、错误、释放 |
 | `Assets/NextAsset/Runtime/Loading/AssetHandle.cs` | 单资源句柄与实例化入口 |
 | `Assets/NextAsset/Runtime/Loading/SubAssetsHandle.cs` | 子资源集合句柄 |
@@ -141,7 +141,7 @@ verification:
 ## 需求与验收映射
 
 | 需求/验收 | 契约 | 路径 | 验证 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | REQ-1 | 加载 API 契约 | `Assets/NextAsset/Runtime/Package/ResourcePackage.cs` | VS5E |
 | REQ-2 | 两级共享 | `Assets/NextAsset/Runtime/Loading/ProviderBase.cs` | VS5E |
 | AC-1 | 两级共享 | `Assets/NextAsset/Runtime/Loading/ProviderBase.cs` | VS5E |
@@ -187,3 +187,10 @@ verification:
 - 优先级透传一旦被改回固定常量，调度层与引擎层将再次不一致，且不会报错，只能靠数值断言发现。
 - 延迟卸载时间窗改默认值会影响既有用户的内存与 IO 表现；改动需在设计中记录并同步测试断言。
 - 运行模式的来源组合是清单与文件访问的装配点，改动会跨切片影响另两处。
+
+## 版本 3 变更（2026-10-15：审查发现修复）
+
+- **明确驱动契约**：宿主每帧调用 `NextAssetSystem.Tick()` 推进各包的加载准入、请求消费与延迟卸载；该入口此前无生产调用者也无测试覆盖，现已写入 `NextAssetSystem` 类注释并以 EditMode 用例覆盖（`MultiPackageTests.NextAssetSystem_Tick_DrivesRegisteredPackage`）。驱动归属仍是宿主（与 `PauseAll`、`GetPackage` 等面向宿主的公开入口同类），不引入框架自动驱动。
+- **共享工作登记的登记/解除配对**：包加载器的有效优先级变化时向 `SharedWorkRegistry` 登记（`BundleLoader.RefreshPriority`），加载器卸载时解除登记（`BundleCache.Unload`）。修正此前「只登记不解除、登记随包名永久累积」的实现缺陷，使 foundation REQ-9/AC-8 在本切片真正成立；新增 `ReferenceCountingTests.LoaderUnloaded_ReleasesSharedWorkRegistration` 断言。
+- **删除死代码**：`ResourcePackage.m_Time` 与 `DefaultTime()` 赋值后从未读取，删除。
+- **新增依赖失败传播用例**：`ReferenceCountingTests.DependencyBundleFailure_FailsDependent` 覆盖 `RequestLoadWithDependencies` 的失败分支（此前无用例）。

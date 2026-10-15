@@ -1,7 +1,7 @@
 ---
 artifact_type: design
 feature_id: nextasset-download-system
-version: 2
+version: 3
 status: approved
 approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-download-system-frd.md
@@ -80,7 +80,7 @@ verification:
 
 ### 校验与写盘契约
 
-传输完成后先校验文件大小，再校验内容哈希；两者之一不通过即判定任务失败并删除临时文件。校验通过后写入目标位置（同名文件存在时先删后写）。
+传输完成后先校验文件大小，再校验内容哈希；两者之一不通过即判定任务失败并删除临时文件。校验通过后写入目标位置（直接覆盖写；同名文件由来源的写入实现截断，不做先删后写）。
 
 ### 统计契约
 
@@ -99,7 +99,7 @@ verification:
 ## 文件地图
 
 | 文件 | 职责 |
-|---|---|
+| --- | --- |
 | `Assets/NextAsset/Runtime/Download/DownloadSettings.cs` | 并发、预留槽位、每帧启动上限、重试与退避、老化参数 |
 | `Assets/NextAsset/Runtime/Download/DownloadScheduler.cs` | 车道与槽位准入、优先级排序、老化、暂停与恢复 |
 | `Assets/NextAsset/Runtime/Download/DownloadTask.cs` | 单文件传输生命周期、重试、续传、校验与写盘 |
@@ -127,7 +127,7 @@ verification:
 ## 需求与验收映射
 
 | 需求/验收 | 契约 | 路径 | 验证 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | REQ-1 | 调度契约 | `Assets/NextAsset/Runtime/Download/DownloadScheduler.cs` | VS6E |
 | AC-1 | 调度契约 | `Assets/NextAsset/Runtime/Download/DownloadScheduler.cs` | VS6E |
 | REQ-2 | 调度契约 | `Assets/NextAsset/Runtime/Download/DownloadScheduler.cs` | VS6E |
@@ -167,3 +167,9 @@ verification:
 - 调度准入直接决定弱网下的可玩性；改动车道或预留槽位语义需要重跑优先级与准入断言。
 - 续传偏移计算与服务端区间支持假设绑定；CDN 变更可能使续传回落为整文件重下，测试需覆盖回落路径。
 - 更新原语不写入不完整清单是数据安全边界，回归时需覆盖清单校验失败后本地清单保持原样的断言。
+
+## 版本 3 变更（2026-10-15：审查发现修复）
+
+- **写盘语义改为直接覆盖写**：原「同名文件存在时先删后写」在写入失败时会让已被校验通过的旧包体一并消失（旧包体需重新下载）。覆盖写依赖各来源 `WriteAllBytes` 的截断语义（沙盒/平台/小游戏来源均为 `File.WriteAllBytes`，均截断）。
+- **区间回落保护**：服务端起始偏移超出已收内容时直接判定任务失败，不再以零填充合成内容。此前会构造出内容错误但长度正常的字节流，仅在 `FileHash` 非空时才被哈希校验兜底（该字段允许为空）。
+- **`TempPath` 残留清理保持不变**：审查曾把该机制判为死代码，经核对属于 FRD AC-18（残留临时文件不作为续传依据）的实现，且已有 EditMode/PlayMode 断言覆盖，故保留。

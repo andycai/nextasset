@@ -1,7 +1,7 @@
 ---
 artifact_type: design
 feature_id: nextasset-foundation
-version: 2
+version: 3
 status: approved
 approved_at: 2026-10-14T13:49:01Z
 frd: .mozi/work/artifacts/nextasset/2026-10-14-foundation-frd.md
@@ -104,7 +104,7 @@ verification:
 ## 文件地图
 
 | 文件 | 职责 |
-|---|---|
+| --- | --- |
 | `Assets/NextAsset/Runtime/NextAsset.Runtime.asmdef` | 运行时程序集定义，命名空间根为 NextAsset |
 | `Assets/NextAsset/Runtime/AsyncOperation/EOperationStatus.cs` | 操作状态枚举 |
 | `Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationBase.cs` | 操作基类：状态、进度、错误、优先级、子操作、完成通知、三种等待方式 |
@@ -133,7 +133,7 @@ verification:
 ## 需求与验收映射
 
 | 需求/验收 | 契约 | 路径 | 验证 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | REQ-1 | 操作状态与生命周期 | `Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationBase.cs` | V1 |
 | AC-16 | 子操作组合 | `Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationBase.cs` | V1 |
 | REQ-2 | 三种等待方式 | `Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationBase.cs` | V1 |
@@ -171,3 +171,7 @@ verification:
 - 本切片为绿地代码，无既有行为可回归；风险集中在对后续切片的契约外溢。
 - 观察方式：后续切片实施时若需要修改本切片契约，必须递增本设计版本而非就地改写。
 - 老化上限与车道判定的边界值需在测试中固定，避免后续调参破坏「普通项不得越入 VIP」的保证。
+
+## 版本 3 变更（2026-10-15：审查发现修复）
+
+- **`SharedWorkRegistry.ReleaseRequester` 改为幂等**：未登记的请求者不抛异常、不做任何事。原因：释放由生命周期回调在帧推进中调用（加载切片 `BundleCache.Unload` ← `Tick`／`ForceUnloadUnused`），且包加载器卸载后可被复用（复用路径不再重复登记），若保持抛异常会从每帧 Tick 抛出并打断整帧。REQ-9／AC-8 的「释放后重算、请求者归零移除登记」语义不变，`PrioritySchedulingTests` 原有断言全部保持通过。
