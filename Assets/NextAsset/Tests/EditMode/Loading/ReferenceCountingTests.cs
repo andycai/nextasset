@@ -292,6 +292,49 @@ namespace NextAsset.Loading.Tests
                 "依赖包继承依赖方的有效优先级");
         }
 
+        // 依赖包加载失败时把失败传播给目标包，不发起目标包的加载。
+        [Test]
+        public void DependencyBundleFailure_FailsDependent()
+        {
+            m_Files.Add("main.bundle", new byte[] { 6, 6, 6, 6 }); // 依赖包 dep.bundle 的包体故意缺失
+            var entries = new[] { new AssetEntry("main/asset", 1, "Assets/Main.prefab", new[] { 0 }) };
+            var bundles = new[]
+            {
+                new BundleEntry("dep.bundle", "h", 4L, Array.Empty<string>(), new[] { "base" }),
+                new BundleEntry("main.bundle", "h", 4L, new[] { "main/asset" }, new[] { "base" }),
+            };
+            var manifest = new PackageManifest(PackageManifest.CurrentFormatVersion, "core", "1.0.0", entries, bundles);
+            manifest.BuildIndices();
+            ResourcePackage package = LoadingTestKit.Package(EPackageMode.Online, manifest, m_Engine, m_Files,
+                new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => m_Now);
+
+            AssetHandle handle = package.LoadAssetAsync("main/asset", null, 100);
+            LoadingTestKit.Pump(package, 4);
+
+            Assert.IsTrue(handle.IsFailed, "依赖包失败必须让目标包句柄失败");
+            Assert.IsFalse(string.IsNullOrEmpty(handle.Error), "失败必须带非空错误描述");
+            Assert.IsTrue(FindLoader(package, "dep.bundle").IsFailed);
+            Assert.IsFalse(FindLoader(package, "main.bundle").IsLoaded, "依赖失败不得继续加载目标包");
+            Assert.AreEqual(0, m_Engine.CreateBundleCount, "依赖读取失败时不创建任何本机包");
+        }
+
+        // REQ-9 / AC-8：登记表持有包加载器的有效优先级；卸载后必须解除登记。
+        [Test]
+        public void LoaderUnloaded_ReleasesSharedWorkRegistration()
+        {
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, NextAssetSettings.CriticalPriority);
+            LoadingTestKit.Pump(package, 2);
+            Assert.IsTrue(handle.IsSucceeded, handle.Error);
+            Assert.IsTrue(package.Scheduler.Registry.TryGetBasePriority("core.bundle", out int registered));
+            Assert.AreEqual(NextAssetSettings.CriticalPriority, registered, "登记表应持有该包加载器的有效优先级");
+
+            handle.Release();
+            Assert.AreEqual(1, package.ForceUnloadUnused(), "释放后引用归零应被回收");
+            Assert.IsFalse(package.Scheduler.Registry.TryGetBasePriority("core.bundle", out _),
+                "卸载后必须解除登记，不得随加载器永久累积");
+        }
+
         // AC-7：切场景通知后立即回收已归零的包，无需等待时间窗。
         [Test]
         public void AC7_SceneUnloaded_ReclaimsWithoutWaiting()

@@ -50,5 +50,37 @@ namespace NextAsset.Loading.Tests
             UnityEngine.Object.DestroyImmediate(firstAsset);
             UnityEngine.Object.DestroyImmediate(secondAsset);
         }
+
+        // 设计驱动入口：宿主每帧调用 NextAssetSystem.Tick() 即可推进已注册包的加载。
+        [Test]
+        public void NextAssetSystem_Tick_DrivesRegisteredPackage()
+        {
+            var files = new FakeFileAccess();
+            files.Add("drive.bundle", new byte[] { 1, 2, 3, 4 });
+            var engine = new FakeEngine();
+            var asset = ScriptableObject.CreateInstance<ScriptableObject>();
+            engine.MainResult = asset;
+            PackageManifest manifest = LoadingTestKit.Manifest("drive.bundle",
+                new AssetSpec("ui/drive", "Assets/UI/Drive.prefab"));
+
+            ResourcePackage package = NextAssetSystem.CreatePackage("drive", EPackageMode.Online, manifest,
+                files, files, engine, new LoadingSettings(30.0, NextAssetSettings.Default));
+            try
+            {
+                AssetHandle handle = package.LoadAssetAsync("ui/drive", null, NextAssetSettings.NormalPriority);
+                Assert.IsFalse(handle.IsDone, "未驱动前不得完成");
+
+                NextAssetSystem.Tick();
+                NextAssetSystem.Tick();
+
+                Assert.IsTrue(handle.IsSucceeded, handle.Error);
+                Assert.AreSame(asset, handle.Asset);
+            }
+            finally
+            {
+                NextAssetSystem.DestroyPackage("drive");
+                UnityEngine.Object.DestroyImmediate(asset);
+            }
+        }
     }
 }
