@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NextAsset.AsyncOperation;
 
 namespace NextAsset.Loading
 {
@@ -35,6 +36,9 @@ namespace NextAsset.Loading
 
         /// <summary>有效优先级：提供者与依赖方优先级的最大值。</summary>
         public int EffectivePriority { get; private set; }
+
+        /// <summary>共享工作登记表；由包缓存注入，用于把有效优先级变化同步给调度器。</summary>
+        internal SharedWorkRegistry Registry { get; set; }
 
         /// <summary>延迟卸载到期时间；正无穷表示未安排卸载。</summary>
         public double UnloadAt { get; internal set; } = double.PositiveInfinity;
@@ -111,6 +115,7 @@ namespace NextAsset.Loading
             if (best != int.MinValue)
             {
                 EffectivePriority = best;
+                if (Registry != null && !string.IsNullOrEmpty(BundleName)) { Registry.RegisterRequester(BundleName, this, best); }
             }
 
             return EffectivePriority;

@@ -16,7 +16,6 @@ namespace NextAsset.Loading
         private readonly Dictionary<string, ProviderBase> m_ProvidersByKey = new Dictionary<string, ProviderBase>(StringComparer.Ordinal);
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
-        private readonly Func<double> m_Time;
 
         public ResourcePackage(
             string packageName,
@@ -39,7 +38,7 @@ namespace NextAsset.Loading
             {
                 Registry = new SharedWorkRegistry(),
             };
-            m_Time = timeProvider ?? DefaultTime;
+            Cache.Registry = Scheduler.Registry;
         }
 
         public string PackageName { get; }
@@ -164,10 +163,6 @@ namespace NextAsset.Loading
                 onLoaded?.Invoke(null);
                 return;
             }
-
-            // 把包加载器的有效优先级登记到调度注册表：排队中的包据此判定车道与有效优先级。
-            Scheduler.Registry.RegisterRequester(
-                loader.BundleName, loader, Math.Max(priority, loader.RefreshPriority()));
 
             if (loader.IsLoaded && !loader.IsUnloaded)
             {
@@ -309,11 +304,6 @@ namespace NextAsset.Loading
                     m_ProvidersByKey.Remove(snapshot[i].ShareKey);
                 }
             }
-        }
-
-        private static double DefaultTime()
-        {
-            return UnityEngine.Time.realtimeSinceStartupAsDouble;
         }
 
         private static IAssetEngine CreateDefaultEngine(EPackageMode mode)

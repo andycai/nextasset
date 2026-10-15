@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NextAsset.AsyncOperation;
 using NextAsset.FileAccess;
 
 namespace NextAsset.Loading
@@ -14,6 +15,7 @@ namespace NextAsset.Loading
         private readonly List<BundleLoader> m_Order = new List<BundleLoader>();
         private readonly LoadingSettings m_Settings;
         private readonly Func<double> m_Time;
+        internal SharedWorkRegistry Registry { get; set; }
 
         public BundleCache(
             IAssetEngine engine,
@@ -62,6 +64,7 @@ namespace NextAsset.Loading
             }
 
             var loader = new BundleLoader(name);
+            loader.Registry = Registry;
             m_Loaders[name] = loader;
             m_Order.Add(loader);
             return loader;
@@ -193,6 +196,7 @@ namespace NextAsset.Loading
             loader.IsFailed = false;
             loader.Error = string.Empty;
             loader.UnloadAt = double.PositiveInfinity;
+            Registry?.ReleaseRequester(loader.BundleName, loader);
         }
 
         private static double DefaultTime()

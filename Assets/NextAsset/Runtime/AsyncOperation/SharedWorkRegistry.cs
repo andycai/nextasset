@@ -22,15 +22,18 @@ namespace NextAsset.AsyncOperation
             Entry(workKey).Requesters[requester] = priority;
         }
 
+        /// <summary>释放请求者；幂等：未登记的请求者不做任何事，不抛异常（生命周期回调可能在帧推进中被调用）。</summary>
         public void ReleaseRequester(string workKey, object requester)
         {
-            var entry = RequireEntry(workKey);
-            if (requester == null || !entry.Requesters.Remove(requester))
+            if (requester == null || !m_Entries.TryGetValue(workKey ?? string.Empty, out WorkEntry entry))
             {
-                throw new ArgumentException($"请求者未登记于工作 {workKey}", nameof(requester));
+                return;
             }
 
-            RemoveIfEmpty(workKey, entry);
+            if (entry.Requesters.Remove(requester))
+            {
+                RemoveIfEmpty(workKey, entry);
+            }
         }
 
         public void SetRequesterPriority(string workKey, object requester, int priority)
