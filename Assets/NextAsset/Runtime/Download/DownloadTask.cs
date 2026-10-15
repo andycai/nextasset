@@ -297,6 +297,7 @@ namespace NextAsset.Download
             }
 
             ApplyProgress(progress);
+            if (IsTerminal) { return; } // 进度应用已判定失败（如服务端偏移越界）时不得继续走校验与落盘分支。
             switch (progress.Status)
             {
                 case EDownloadBackendStatus.Pending:
@@ -331,9 +332,9 @@ namespace NextAsset.Download
                 return;
             }
 
-            long prefixLength = Math.Min(m_Content.Length, servedFrom);
+            if (m_Content.Length < servedFrom) { Fail("服务端起始偏移超出已收内容：偏移 " + servedFrom + "，已收 " + m_Content.Length); return; }
             var combined = new byte[servedFrom + data.Length];
-            Array.Copy(m_Content, 0, combined, 0, (int)prefixLength);
+            Array.Copy(m_Content, 0, combined, 0, m_Content.Length);
             Array.Copy(data, 0, combined, servedFrom, data.Length);
             m_Content = combined;
             TrackDownloaded();

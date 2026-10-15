@@ -325,5 +325,57 @@ namespace NextAsset.Download.Tests
             Assert.AreEqual(1, statistics.FailedCount);
             CollectionAssert.Contains(statistics.FailedBundles, "bad");
         }
+
+        /// <summary>报告超出已收内容的服务端起始偏移，用于模拟服务端偏移异常。</summary>
+        private sealed class OffsetGapBackend : IDownloadBackend
+        {
+            private readonly byte[] m_Data;
+
+            public OffsetGapBackend(byte[] data)
+            {
+                m_Data = data;
+            }
+
+            public bool TryStart(string url, long startOffset, out string requestId, out string error)
+            {
+                requestId = "gap";
+                error = string.Empty;
+                return true;
+            }
+
+            public bool TryQuery(string requestId, out DownloadBackendProgress progress, out string error)
+            {
+                error = string.Empty;
+                progress = DownloadBackendProgress.Completed(m_Data, m_Data.Length + 4L, m_Data.Length + 8L);
+                return true;
+            }
+
+            public bool TryCancel(string requestId, out string error)
+            {
+                error = string.Empty;
+                return true;
+            }
+        }
+
+        // 服务端起始偏移超出已收内容时判定失败，不得用零填充合成内容。
+        [Test]
+        public void OffsetGap_FailsInsteadOfZeroFilling()
+        {
+            double now = 0;
+            byte[] content = Content(8);
+            DownloadSettings settings = FastSettings(retries: 0);
+            var writable = new MemoryFileAccess();
+            var scheduler = new DownloadScheduler(settings, () => now);
+            var backend = new OffsetGapBackend(new byte[] { 1, 2, 3, 4 });
+            DownloadTask task = NewTask("gap", content, DownloadHash.Compute(content), content.Length,
+                settings, backend, writable, () => now);
+            scheduler.Submit(task);
+
+            Drive(scheduler, task);
+
+            Assert.AreEqual(EDownloadTaskState.Failed, task.State, task.Error);
+            StringAssert.Contains("偏移", task.Error);
+            Assert.IsFalse(writable.Exists("gap"), "偏移异常时不得落地任何内容");
+        }
     }
 }
