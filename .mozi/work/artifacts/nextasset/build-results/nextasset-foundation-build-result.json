@@ -1,0 +1,194 @@
+{
+  "plan": ".mozi/work/artifacts/nextasset/2026-10-14-foundation-plan.md",
+  "plan_version": 3,
+  "status": "passed",
+  "summary": "按计划 T-01..T-16 完成异步操作框架（状态机、三通道等待、组合操作、优先级调度、共享工作登记、自动/手动驱动）与基础工具（BufferWriter/BufferReader、CRC32、PathUtility、NextLogger、NextAssetSettings），含 NextAsset.Runtime 程序集与 Foundation EditMode 测试套件。TDD 红绿证据齐备，三轮实现-验证循环（第 3 轮为收尾轮审查修复：ReleaseRequester 幂等化，设计升至 v3），全部 38 个测试通过，两个验收命令退出码 0。技术 commit：ce3a75e867284d8cacf5d1a97a1efe54d3e4bed6（分支 na/s1-foundation）。",
+  "commit": "ce3a75e867284d8cacf5d1a97a1efe54d3e4bed6",
+  "changed_files": [
+    "Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationBase.cs",
+    "Assets/NextAsset/Runtime/AsyncOperation/AsyncOperationSystem.cs",
+    "Assets/NextAsset/Runtime/AsyncOperation/EOperationStatus.cs",
+    "Assets/NextAsset/Runtime/AsyncOperation/OperationAwaiter.cs",
+    "Assets/NextAsset/Runtime/AsyncOperation/PriorityScheduler.cs",
+    "Assets/NextAsset/Runtime/AsyncOperation/SharedWorkRegistry.cs",
+    "Assets/NextAsset/Runtime/Utility/BufferReader.cs",
+    "Assets/NextAsset/Runtime/Utility/BufferWriter.cs",
+    "Assets/NextAsset/Runtime/Utility/CRC32.cs",
+    "Assets/NextAsset/Runtime/Utility/NextAssetSettings.cs",
+    "Assets/NextAsset/Runtime/Utility/NextLogger.cs",
+    "Assets/NextAsset/Runtime/Utility/PathUtility.cs",
+    "Assets/NextAsset/Runtime/NextAsset.Runtime.asmdef",
+    "Assets/NextAsset/Tests/EditMode/Foundation/AsyncOperationTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Foundation/PrioritySchedulingTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Foundation/UtilityTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Foundation/NextAsset.Foundation.Tests.asmdef"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.HigherPriority_StartsFirst：-100/0/1000 三个操作按 vip→mid→low 降序开始（V1，38/38 通过）"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.SamePriority_StartsInSubmissionOrder：6 个同优先级操作按 p0..p5 提交顺序准入（V1）"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.AgedOperation_PrecedesLaterSubmittedPeer（老化项越过后提交的更高基础优先级项）与 WithoutAging_LaterHigherPriorityPeerStartsFirst 反向对照（V1）"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.AgedNormalOperation_NeverBorrowsVipReservedSlot_AndAlwaysAfterVip：老化触顶（有效 800）仍不占用 VIP 预留槽，VIP 请求始终先行（V1）"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.TwentyNormalRequests_NeverExceedSixRunning：总槽位 8/VIP 预留 2 下普通执行中恒 ≤6 且容量被完整利用（V1）"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.VipRequest_StartsWhileSixNormalRunning：6 个普通执行中 VIP 立即进入预留槽（RunningVipCount=1，普通保持 6）（V1）"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.SharedWork_EffectivePriority_IsRequesterMax：请求者 10+500 → 有效 500，排序压过普通项 100（V1）"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.HighRequesterReleased_PriorityFallsBackToRemainingMax：高请求者释放后回落到 10，请求者归零移除登记（V1）"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "PrioritySchedulingTests.DependentHighPriority_PropagatesToDependency：依赖方 1000 传播到被依赖项进入 VIP 车道并最先执行（V1）"
+    },
+    {
+      "id": "AC-10",
+      "status": "passed",
+      "evidence": "AsyncOperationTests.Awaiter_ContinuationInvokedOnceAndGetResultReturnsOperation、Await_OnCompletedOperation_ReturnsSameConclusion、CoroutineYield_MoveNextReflectsCompletion、ThreeWaitChannels_AgreeOnFailure：await/协程/同步三通道结论一致（V1）"
+    },
+    {
+      "id": "AC-11",
+      "status": "passed",
+      "evidence": "AsyncOperationTests.WaitForCompletion_OnFailedOperation_ReturnsFalseWithoutThrowing：失败返回 false 不抛异常（V1）"
+    },
+    {
+      "id": "AC-12",
+      "status": "passed",
+      "evidence": "AsyncOperationTests.CompletionCallback_FiredExactlyOnce、SubscribeAfterCompletion_InvokesImmediatelyOnce、DuplicateSubscription_CountsAsTwoSubscriptions：恰好一次/迟订阅立即一次/双注册两次（V1）"
+    },
+    {
+      "id": "AC-13",
+      "status": "passed",
+      "evidence": "AsyncOperationTests.AutoDrive_CompletesOperationWithoutManualDrive（编辑器更新循环驱动至完成）与 ManualTick_SuppressesAutoDrive_AndDrivesOperations（先手动则自动驱动被抑制）（V1）"
+    },
+    {
+      "id": "AC-14",
+      "status": "passed",
+      "evidence": "UtilityTests.BufferRoundTrip_PreservesWrittenValues（全宽度整数/UTF8 字符串/字节数组/整数数组往返+长度公式）、BufferWriter_UsesLittleEndian、BufferReader_TruncatedData_ReturnsFailureWithError（V1）"
+    },
+    {
+      "id": "AC-15",
+      "status": "passed",
+      "evidence": "UtilityTests.Crc32_MatchesStandardReferenceValues（空/a/0x00/123456789/256 字节序列标准参考值）与 Crc32_IncrementalUpdate_MatchesSingleCompute（V1）"
+    },
+    {
+      "id": "AC-16",
+      "status": "passed",
+      "evidence": "AsyncOperationTests.ParentStaysRunning_UntilAllChildrenComplete、ChildFailure_FailsParentWithChildError、CompositeProgress_IsAverageOfChildren（V1）"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Foundation -testResults \"$PWD/Logs/foundation-editmode.xml\" -logFile \"$PWD/Logs/foundation-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "主工作区（集成后）重跑：total=38 passed=38 failed=0 skipped=0，结果文件 Logs/foundation-editmode.xml；worker 工作区内红灯阶段同命令失败 4 例，见 tdd.red。 收尾轮（修复后）统一验证（unified-verification.json，11/11 exit 0，无空跑）：total=38 passed=38 failed=0 skipped=0 result=Passed。"
+    },
+    {
+      "command": "`find Assets/NextAsset/Runtime -name \"*.cs\" -exec cat {} + | wc -l`",
+      "exit_code": 0,
+      "evidence": "输出 7768（Assets/NextAsset/Runtime 下全部 .cs 的物理行数），低于运行时总计 8000 行上限；同轮 Tools/ci/check_line_budget.py 门禁：core 7198/7200、platform 570/800、total 7768/8000，exit 0。 收尾轮（修复后）统一验证（unified-verification.json，11/11 exit 0，无空跑）：该命令 exit 0。"
+    }
+  ],
+  "review": [
+    {
+      "severity": "P1",
+      "resolved": true,
+      "summary": "AsyncOperationBase.Step 首版 AllChildrenDone() 对无子操作空真，导致简单操作首步即自动成功、绕过 OnUpdate 完成条件（首轮绿灯 14 个测试失败）",
+      "resolution": "改为 m_Children.Count > 0 && AllChildrenDone()（AsyncOperationBase.cs:201），全量测试回绿（37/37），属第 1 循环内实现期修复",
+      "id": "R-1"
+    },
+    {
+      "severity": "P2",
+      "resolved": true,
+      "summary": "BufferReader.TryReadInt32Array 只检查 length<0 就分配数组：读取损坏数据时长度前缀 int.MaxValue 会先触发约 8GB 分配再失败（OOM 风险）；同类 TryReadBytes 已有 Remaining 防护，此处遗漏",
+      "resolution": "分配前增加 (long)length * sizeof(int) > Remaining 防护并置 Error（BufferReader.cs:194-199）；补回归测试 UtilityTests.BufferReader_HugeArrayCount_FailsWithoutAllocation；第 2 循环复验 38/38 通过、退出码 0",
+      "id": "R-2"
+    },
+    {
+      "severity": "P3",
+      "resolved": false,
+      "summary": "调度器待执行表用 List 排序 + RemoveAt(0)（O(n log n)/O(n) 每帧）：当前规模（总槽位 8）无影响，待排队列显著增大时可换堆/有序插入",
+      "resolution": "仅记录（P3 不在必修范围）",
+      "id": "R-3"
+    },
+    {
+      "severity": "P3",
+      "resolved": false,
+      "summary": "WaitForCompletion 无超时保护，依赖子类 OnUpdate 每步推进的契约；契约已写入 XML 文档注释",
+      "resolution": "仅记录（P3 不在必修范围）",
+      "id": "R-4"
+    },
+    {
+      "severity": "P3",
+      "resolved": false,
+      "summary": "SharedWorkRegistry.TryGetBasePriority 递归深度等于依赖链深度，极深链会递归展开；成环已检测并抛 InvalidOperationException",
+      "resolution": "仅记录（P3 不在必修范围）",
+      "id": "R-5"
+    },
+    {
+      "id": "R-6",
+      "severity": "P1",
+      "resolved": true,
+      "file": "Assets/NextAsset/Runtime/AsyncOperation/SharedWorkRegistry.cs:26",
+      "summary": "ReleaseRequester 对未登记请求者会抛异常；该释放由加载切片的生命周期回调在帧推进中调用（BundleCache.Unload ← Tick/ForceUnloadUnused），包加载器卸载后可被复用，异常会从每帧 Tick 抛出并打断整帧。",
+      "resolution": "改为幂等：workKey 未登记或 requester 为空时直接返回（SharedWorkRegistry.cs:26，设计 v3 记录该契约）；PrioritySchedulingTests 原有断言全部保持通过。"
+    }
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": [
+      "先写全部 37 个测试后仅提供可编译桩实现运行 V1（同命令去 -quit）：total=37 passed=3 failed=34（XML：Logs/foundation-editmode-red.xml）。失败覆盖全部契约：调度类如 TwentyNormalRequests_NeverExceedSixRunning（maxRunning 断言）、AgedOperation_PrecedesLaterSubmittedPeer；等待类如 CoroutineYield_MoveNextReflectsCompletion、Awaiter_ContinuationInvokedOnceAndGetResultReturnsOperation；工具类如 BufferRoundTrip_PreservesWrittenValues（NotImplemented 异常）、Crc32_MatchesStandardReferenceValues。3 个通过项为不依赖实现的常量/异常构造断言（Settings_ReservedSlotsExceedingTotal_Throws 等）。"
+    ],
+    "green": [
+      "实现后同命令：total=37 passed=37 failed=0 退出码 0（第 1 循环，含 P1 修复）；第 2 循环修复 P2 并新增 1 个回归测试后终态：total=38 passed=38 failed=0 result=Passed 退出码 0（XML：Logs/foundation-editmode.xml，duration 0.24s）。",
+      "收尾轮：ReleaseRequester 幂等化后同命令重跑 total=38 passed=38 failed=0 result=Passed，退出码 0。"
+    ]
+  },
+  "loop": {
+    "cycles_used": 3,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "V1 原样命令含 -quit，而 Unity Test Framework 1.1.33 明确 -quit 与命令行 -runTests 互斥（SettingsBuilder.cs:124 \"Running tests from command line arguments will not work when \\\"quit\\\" is specified.\"）；实测该命令退出码 0 但不执行测试、不产出 XML（避免 0 匹配测试误判为通过的风险，我们从未把该输出当作测试证据）。实际测试执行与全部 AC 证据来自去掉 -quit 的同一命令（写入同一 Logs/foundation-editmode.xml），退出码 0、total=38/passed=38/failed=0。原样命令本身仍按观测记录 exit_code=0（实现前后共 3 次运行）。",
+    "行数预算对照（计划 T-15）：V2 实测 1487 行（含注释/空行）；纯代码 1196 行，其中操作框架 660（预算 500）、基础工具 536（预算 450）。超出原因：三通道等待与组合完成语义所需的防御性状态检查（不可逆状态门、快照通知、重入订阅）、老化计算用 long 数学防溢出并钳制在关键阈值之下、P2 修复新增的分配前防护，均配有解释性文档注释。功能范围未超出计划 T-01..T-16。",
+    "Unity 内置 NUnit 3.5 不支持 async Task 测试方法（\"Method has non-void return value\"），await 通道改为手动驱动等待器协议（IsCompleted/OnCompleted/GetResult）验证，与 async 展开语义等价，测试注释已说明。",
+    "Unity 在打开工程时自动重序列化 Assets/Settings/URP-HighFidelity.asset（工作区遗留 M 状态，非本任务改动，未提交）；目录与 .meta 文件按 allowed_paths 的目录级边界不纳入提交，Unity 打开后自动再生。",
+    "设计 v1 的验证命令含 -quit，实测（主工作区）：原样命令 exit_code=0 但不产出任何 XML、不执行测试；去掉 -quit 后 total=38/passed=38。设计已升到 v2 并移除 -quit，本结果的 verification 记录 v2 命令。",
+    "设计在构建后升版至 v3（commit 5c6d816 记录收尾轮修复的契约变更，设计 frontmatter version=3）；本 BuildResult 已按 plan_version=3 重新出具，verification 证据取自修复后的收尾轮统一验证。"
+  ],
+  "residual_risks": [
+    "待执行表 List 排序与 RemoveAt(0) 在大队列下有常数开销（当前槽位规模 8 无影响，见 review P3）",
+    "WaitForCompletion 依赖子类 OnUpdate 推进契约，无框架级超时（见 review P3）",
+    "依赖优先级解析为递归实现，极深依赖链有栈深度压力（成环已检测，见 review P3）",
+    "自动驱动依赖编辑器更新循环/隐藏常驻对象，域重载后的钩子重注册已由 InitializeOnLoadMethod/RuntimeInitializeOnLoadMethod 覆盖，但禁用 enter-play-mode-options 的项目未在矩阵内验证"
+  ],
+  "blocker": null
+}

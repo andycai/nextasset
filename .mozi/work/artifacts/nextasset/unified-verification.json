@@ -1,0 +1,122 @@
+{
+  "commands": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Foundation -testResults \"$PWD/Logs/foundation-editmode.xml\" -logFile \"$PWD/Logs/foundation-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/foundation-editmode.xml",
+        "total": 38,
+        "passed": 38,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`find Assets/NextAsset/Runtime -name \"*.cs\" -exec cat {} + | wc -l`",
+      "exit_code": 0
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Manifest -testResults \"$PWD/Logs/manifest-editmode.xml\" -logFile \"$PWD/Logs/manifest-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/manifest-editmode.xml",
+        "total": 18,
+        "passed": 18,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.FileAccess -testResults \"$PWD/Logs/fileaccess-editmode.xml\" -logFile \"$PWD/Logs/fileaccess-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/fileaccess-editmode.xml",
+        "total": 19,
+        "passed": 19,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.BuildToolchain -testResults \"$PWD/Logs/build-editmode.xml\" -logFile \"$PWD/Logs/build-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/build-editmode.xml",
+        "total": 27,
+        "passed": 27,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`python3 Tools/ci/check_line_budget.py`",
+      "exit_code": 0
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Loading -testResults \"$PWD/Logs/loading-editmode.xml\" -logFile \"$PWD/Logs/loading-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/loading-editmode.xml",
+        "total": 19,
+        "passed": 19,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform PlayMode -testFilter NextAsset.Loading.Smoke -testResults \"$PWD/Logs/loading-playmode.xml\" -logFile \"$PWD/Logs/loading-playmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/loading-playmode.xml",
+        "total": 4,
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Download -testResults \"$PWD/Logs/download-editmode.xml\" -logFile \"$PWD/Logs/download-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/download-editmode.xml",
+        "total": 17,
+        "passed": 17,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform PlayMode -testFilter NextAsset.Download.Smoke -testResults \"$PWD/Logs/download-playmode.xml\" -logFile \"$PWD/Logs/download-playmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/download-playmode.xml",
+        "total": 2,
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "result": "Passed"
+      }
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Platforms -testResults \"$PWD/Logs/platforms-editmode.xml\" -logFile \"$PWD/Logs/platforms-editmode.log\"`",
+      "exit_code": 0,
+      "tests": {
+        "xml": "/Users/andy/Workspace/github/andycai/nextasset/Logs/platforms-editmode.xml",
+        "total": 9,
+        "passed": 3,
+        "failed": 0,
+        "skipped": 6,
+        "result": "Skipped:Ignored"
+      }
+    }
+  ],
+  "all_zero": true,
+  "no_empty_match": true
+}

@@ -1,0 +1,248 @@
+{
+  "plan": "nextasset-download-system",
+  "plan_version": 3,
+  "status": "passed",
+  "changed_files": [
+    "Assets/NextAsset/Runtime/Download/DownloadSettings.cs",
+    "Assets/NextAsset/Runtime/Download/DownloadScheduler.cs",
+    "Assets/NextAsset/Runtime/Download/DownloadTask.cs",
+    "Assets/NextAsset/Runtime/Download/IDownloadBackend.cs",
+    "Assets/NextAsset/Runtime/Download/UnityWebDownloadBackend.cs",
+    "Assets/NextAsset/Runtime/Download/SimulatedDownloadBackend.cs",
+    "Assets/NextAsset/Runtime/Download/DownloadStatistics.cs",
+    "Assets/NextAsset/Runtime/Download/DownloaderOperation.cs",
+    "Assets/NextAsset/Runtime/Download/RemoteService.cs",
+    "Assets/NextAsset/Runtime/Download/UpdateManifestOperation.cs",
+    "Assets/NextAsset/Tests/EditMode/Download/NextAsset.Download.Tests.asmdef",
+    "Assets/NextAsset/Tests/EditMode/Download/DownloadSchedulerTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Download/DownloadTaskTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Download/FakeDownloadBackend.cs",
+    "Assets/NextAsset/Tests/PlayMode/Download/NextAsset.Download.PlayMode.Tests.asmdef",
+    "Assets/NextAsset/Tests/PlayMode/Download/DownloadSmokeTests.cs"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC1_TotalConcurrency_IsNeverExceeded 通过：提交 20 个任务，60 帧内每个 tick 断言 RunningCount<=8，且实际启动过任务（maxRunning>0）。"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC2_PerFrameStartLimit_IsHonored 通过：默认每帧上限 4 下首次 Tick 后 RunningCount==4。"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC3_HigherPriority_StartsFirst 通过：总并发 1 时提交普通(0)与高优先级(500)，高优先级进入 Transferring，普通仍为 Waiting。"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC4_NormalLaneConcurrency_IsCappedAtSix 通过：总并发 8、VIP 预留 2 下提交 20 个普通任务，RunningNormalCount 始终<=6 且峰值恰为 6。"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC5_CriticalTask_StartsWithoutWaitingForNormals 通过：6 个普通任务在传输时提交关键优先级任务，同帧内该任务进入 Transferring，RunningCount 7、RunningNormalCount 6。"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC6_AgedNormalTask_StartsBeforeNewerNormalTask 通过：老化间隔 1 秒下，先入队任务等待 1.5 秒后启动顺序优先于其后加入的同类任务。"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "DownloadSchedulerTests.AC7_NormalTasks_NeverUseReservedSlots 通过：普通任务等待 30 秒级时间（远超老化间隔）反复 Tick，RunningNormalCount 始终<=6、RunningVipCount==1，普通任务未进入预留槽位。"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC8_AC9_TaskIsUnique_AndRequesterPriorityPropagates 通过：两个请求者请求同一包得到 AreSame 的同一任务且 Tasks.Count==1，RequesterCount==2，有效优先级从 100 升到 500。"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC8_AC9_TaskIsUnique_AndRequesterPriorityPropagates 通过：释放高优先级请求者后 RequesterCount==1、EffectivePriority 回落到 100 且任务未终止。"
+    },
+    {
+      "id": "AC-10",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC10_Pause_StopsTransfer_ResumeCompletes 通过：暂停后 10 帧 DownloadedBytes 不再增长且状态保持 Paused；恢复后继续并 Succeeded，落盘内容与源一致。"
+    },
+    {
+      "id": "AC-11",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC11_Cancel_TerminatesAndCleansArtifacts 通过：取消后状态 Cancelled、目标文件与临时文件均不存在；随后新建任务重新下载成功。"
+    },
+    {
+      "id": "AC-12",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC12_Retry_ResumesFromDownloadedOffset 通过：注入一次失败后，FakeDownloadBackend.RequestedOffsets == [0,4]，即重试请求起点等于中断时已下载字节数；最终内容与源逐字节一致。"
+    },
+    {
+      "id": "AC-13",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC13_RetryExhaustion_FailsAndStops 通过：持续注入失败时 RequestCount==4（初始 1 次 + 3 次重试）后不再发请求，任务 Failed、Error 非空、无残留文件、进入 FailedBundles。"
+    },
+    {
+      "id": "AC-14",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC14_HashMismatch_FailsAndIsNotCompleted 与 AC14_SizeMismatch_Fails 通过：哈希不符时 Failed 且 Error 含「哈希」、目标与临时文件均不存在、CompletedCount==0；大小不符时 Failed 且 Error 含「大小」。"
+    },
+    {
+      "id": "AC-15",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC15_Statistics_TrackProgressAndFailures 通过：传输过程中逐帧断言 Progress 单调不减；结束后 TotalCount==2、CompletedCount==2、TotalBytes==30、CompletedBytes==30、Progress==1；失败任务计入 FailedCount 与 FailedBundles 且不计入 CompletedCount。"
+    },
+    {
+      "id": "AC-16",
+      "status": "passed",
+      "evidence": "PlayMode DownloadSmokeTests.AC16_UpdatePrimitives_AreIndependentlyObservable 通过：对本地静态服务分别调用 RemoteVersionOperation（得到 1.2.3）、UpdateManifestOperation（版本 1.2.3 落地 manifest 文件）、DownloaderOperation.FromTags（构造后任务为 Waiting，Begin 后下载成功且内容与源一致）。对 9.9.9 的清单请求独立失败，且失败时本地清单字节与失败前逐字节相等。"
+    },
+    {
+      "id": "AC-17",
+      "status": "passed",
+      "evidence": "PlayMode DownloadSmokeTests.AC17_SimulatedBackend_HonorsConfiguredRate 通过：SimulatedDownloadBackend 配置 100 字节/秒，逐帧断言 DownloadedBytes <= 100*now+1，最终任务 Succeeded 且落盘内容与源一致。"
+    },
+    {
+      "id": "AC-18",
+      "status": "passed",
+      "evidence": "DownloadTaskTests.AC18_StaleTempFile_IsIgnored 通过：预置残留文件 pkg.downloading 后启动任务，首次请求起点为 0（RequestedOffsets[0]==0），落盘内容等于源内容（未拼接残留字节），且残留临时文件在完成后被清理。"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Download -testResults \"$PWD/Logs/download-editmode.xml\" -logFile \"$PWD/Logs/download-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "绿灯：Logs/download-editmode.xml root total=17 passed=17 failed=0 inconclusive=0 skipped=0 result=Passed，Unity 退出码 0；测试数大于 0，非「匹配 0 个测试」。覆盖 T-01 默认值断言与 AC-1..AC-15、AC-18。 收尾轮（修复后）统一验证（unified-verification.json，11/11 exit 0，无空跑）：total=17 passed=17 failed=0 skipped=0 result=Passed。"
+    },
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform PlayMode -testFilter NextAsset.Download.Smoke -testResults \"$PWD/Logs/download-playmode.xml\" -logFile \"$PWD/Logs/download-playmode.log\"`",
+      "exit_code": 0,
+      "evidence": "绿灯：Logs/download-playmode.xml root total=2 passed=2 failed=0 inconclusive=0 skipped=0 result=Passed，Unity 退出码 0；测试数大于 0。两条用例 AC16_UpdatePrimitives_AreIndependentlyObservable、AC17_SimulatedBackend_HonorsConfiguredRate 均通过，测试夹具内的本地静态服务随夹具结束停止。 收尾轮（修复后）统一验证（unified-verification.json，11/11 exit 0，无空跑）：total=2 passed=2 failed=0 skipped=0 result=Passed。"
+    }
+  ],
+  "review": [
+    {
+      "id": "R-1",
+      "severity": "P2",
+      "file": "Assets/NextAsset/Runtime/Download/UnityWebDownloadBackend.cs:118",
+      "summary": "失败分支只返回 Failed，不移除会话也不 Dispose UnityWebRequest，重试会持续泄漏请求对象与字典条目；已改为失败时同样 Remove+Dispose。",
+      "resolved": true
+    },
+    {
+      "id": "R-2",
+      "severity": "P2",
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:345",
+      "summary": "原实现每个 Pending 帧都把整份已下载缓冲写一次临时文件，长文件下是 O(n^2) 磁盘放大；已改为续传状态只驻内存（设计决策 3 允许），仅在首次发起传输时清理一次残留临时文件，并在完成/失败/取消时删除。",
+      "resolved": true
+    },
+    {
+      "id": "R-3",
+      "severity": "P2",
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:254",
+      "summary": "取消时清空内部缓冲会让 DownloadedBytes 归零，导致 DownloadStatistics.Progress 在取消后回退，违反 AC-15 的单调性；已改为用独立高水位 m_DownloadedBytes 供统计读取，缓冲仍可释放。",
+      "resolved": true
+    },
+    {
+      "id": "R-4",
+      "severity": "P2",
+      "file": "Assets/NextAsset/Runtime/Download/DownloaderOperation.cs:118",
+      "summary": "空任务集合（按标签构造但无匹配包）时 DownloaderOperation 永不完成，调用方永久等待；已在 Begin() 内对空集合直接置成功。",
+      "resolved": true
+    },
+    {
+      "id": "R-5",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/RemoteService.cs:66",
+      "summary": "原实现只在 Begin() 内发起请求，走 WaitForCompletion() 或 await 的消费路径会永久等待；已把请求发起移到 OnStart()，使所有启动路径一致。",
+      "resolved": true
+    },
+    {
+      "id": "R-6",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:99",
+      "summary": "包名被直接当作相对落盘路径（TargetPath/TempPath）；越界防护依赖 file-access 切片的路径规整与根目录校验，本切片未重复校验。若未来接入不经该层的可写来源，需重新评估。",
+      "resolved": false
+    },
+    {
+      "id": "R-7",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:337",
+      "summary": "原实现：服务端报告的区间起点大于本地已累计长度（协议异常）时以零填充合成内容，构造出长度正常但内容错误的字节流，仅在 FileHash 非空时才被哈希兜底。",
+      "resolved": true,
+      "resolution": "已改为直接判定任务失败并给出精确错误描述（DownloadTask.cs:335），不再零填充；DownloadTaskTests 新增用例覆盖该分支；设计 v3 记录该保护。"
+    },
+    {
+      "id": "R-8",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/DownloadSettings.cs:8",
+      "summary": "FRD/设计只说「清单记录的哈希」未指定算法；本实现取 CRC32 小写八位十六进制（DownloadHash.Compute），并通过 DownloadSettings.HashProvider 开放替换。构建切片若采用其它算法会导致全部校验失败，属跨切片契约风险。",
+      "resolved": false
+    },
+    {
+      "id": "R-9",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/UpdateManifestOperation.cs:104",
+      "summary": "落地时写入下载到的原始字节（可能为密文），读取时再按 ManifestReadOptions 解密；设计未明确落地形态，选择保留原始字节以保证读回与远端一致。",
+      "resolved": false
+    },
+    {
+      "id": "R-10",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Download/UnityWebDownloadBackend.cs:1",
+      "summary": "UnityWebDownloadBackend 只在 PlayMode 冒烟测试中经本地静态服务覆盖成功路径与 Range 回落判定，失败重试路径没有独立单测（EditMode 用 FakeDownloadBackend 覆盖）。",
+      "resolved": false
+    },
+    {
+      "id": "R-11",
+      "severity": "P2",
+      "resolved": true,
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:372",
+      "summary": "落地时先删除同名目标文件再写入：写入失败会让已被哈希校验通过的旧包体一并消失，旧包体需重新下载。",
+      "resolution": "改为直接覆盖写（DownloadTask.cs:372），依赖各来源 WriteAllBytes 的截断语义（沙盒/平台/小游戏来源均为 File.WriteAllBytes，均截断）；设计 v3 记录该语义。"
+    },
+    {
+      "id": "R-12",
+      "severity": "P2",
+      "resolved": true,
+      "file": "Assets/NextAsset/Runtime/Download/DownloadTask.cs:335",
+      "summary": "区间拼接缺少起点下界校验：服务端起始偏移超出已收内容时会产生内容错误的拼接结果（见 R-7）。",
+      "resolution": "新增起点校验，超出已收内容立即 Fail（DownloadTask.cs:335）；DownloadTaskTests 增加 52 行用例覆盖；设计 v3 记录。"
+    }
+  ],
+  "residual_risks": [
+    "内容哈希算法在 FRD/设计中未指定，本切片采用 CRC32 小写十六进制并通过 DownloadSettings.HashProvider 暴露；构建切片必须以同一算法写入 BundleEntry.FileHash，否则所有包都会因 AC-14 校验失败。",
+    "CRC32 只用于传输损坏检测，不具备抗篡改安全性；与 manifest 切片对 CRC32 的定位一致。",
+    "同一次运行内的续传假设同一包名对应的远端文件内容不变；CDN 若在重试期间切换了内容，区间拼接结果会被大小/哈希校验拒绝并导致该文件失败，不会产生静默错误内容，但也没有自动整文件回退重试。",
+    "区间请求的回落判定依赖后端报告的 ServedFromOffset：标准网络后端以 HTTP 206 判定，平台后端由 platform-adapters 切片补充实现，需重新验证各自的 Range 语义。",
+    "PlayMode 冒烟测试在夹具内启动 127.0.0.1 的临时 TcpListener；禁止本机回环监听的 CI 沙箱会导致该验证失败。",
+    "DownloadStatistics.CompletedBytes 统计的是已下载字节而不是校验通过的字节，因此哈希校验失败的文件也会贡献已下载字节数；TotalCount/CompletedCount/FailedCount 与字节口径不同，调用方需按语义区分。",
+    "DownloadScheduler 的 Task 登记表只增不减（保留已完成任务供观察），长时间只增不清理的下载器会持续持有任务对象。"
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": [
+      "红灯（桩实现，仅 Defaults_MatchDesign 通过）：Unity EditMode total=17 passed=1 failed=16 inconclusive=0 skipped=0 result=Failed(Child)，ExitCode=2；失败用例全部为 System.NotImplementedException，含 NextAsset.Download.Tests.DownloadSchedulerTests.AC1_TotalConcurrency_IsNeverExceeded、AC2_PerFrameStartLimit_IsHonored、AC3_HigherPriority_StartsFirst、AC4_NormalLaneConcurrency_IsCappedAtSix、AC5_CriticalTask_StartsWithoutWaitingForNormals、AC6_AgedNormalTask_StartsBeforeNewerNormalTask、AC7_NormalTasks_NeverUseReservedSlots 以及 NextAsset.Download.Tests.DownloadTaskTests 下 AC8_AC9/AC10/AC11/AC12/AC13/AC14/AC14_Size/AC15/AC18 共 9 条。"
+    ],
+    "green": [
+      "绿灯（完整实现，实施并修复审查 finding 后重跑）：Unity EditMode total=17 passed=17 failed=0 inconclusive=0 skipped=0 result=Passed，ExitCode=0；Unity PlayMode total=2 passed=2 failed=0 inconclusive=0 skipped=0 result=Passed，ExitCode=0。AC-1..AC-18 对应断言全部通过。",
+      "收尾轮契约修复后：EditMode total=17 passed=17 failed=0 skipped=0、PlayMode total=2 passed=2 failed=0 skipped=0（统一验证 exit 0）。"
+    ]
+  },
+  "loop": {
+    "cycles_used": 2,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "plan_version 写 2 而非任务包 JSON 示例中的 1：设计 frontmatter version=2、计划 version=2，交付自查脚本 delivery_contracts.py 将 plan_version 与设计 version 比对，写 1 会使自查 ok:false；编排补充约定亦明确要求写 2。",
+    "设计文件地图未列出全部类型，但 allowed_paths 只到目录级；因此 DownloadHash、DownloadBackendProgress/EDownloadBackendStatus、DownloadRequest、DownloadTaskRegistry、RemoteVersionOperation、MemoryFileAccess 等辅助类型分别内联在同名声明文件内，不新增文件。",
+    "内容哈希的具体算法由本切片选定为 CRC32 小写十六进制（设计只写「内容哈希」），并以 DownloadSettings.HashProvider 作为唯一可替换点；已记入 R-8 与残余风险。",
+    "设计的续传契约提到「临时文件名」，但未要求逐帧持久化；为避免 O(n^2) 写盘，续传状态只驻内存，临时文件仅作为残留清理目标（首次发起传输时清理一次，完成/失败/取消时删除）。",
+    "为满足 FRD AC-18「不读取残留临时文件」，实现选择在首次发起传输时删除残留临时文件（只清理、不读取），并加入 AC18 用例断言首次请求起点为 0 且结果不拼接。",
+    "设计在构建后升版至 v3（commit 5c6d816 记录收尾轮修复的契约变更，设计 frontmatter version=3）；本 BuildResult 已按 plan_version=3 重新出具，verification 证据取自修复后的收尾轮统一验证。"
+  ],
+  "blocker": null
+}

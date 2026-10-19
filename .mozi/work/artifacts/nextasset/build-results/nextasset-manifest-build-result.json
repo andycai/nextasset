@@ -1,0 +1,157 @@
+{
+  "plan": "nextasset-manifest",
+  "plan_version": 4,
+  "status": "passed",
+  "changed_files": [
+    "Assets/NextAsset/Runtime/Manifest/AssetEntry.cs",
+    "Assets/NextAsset/Runtime/Manifest/BundleEntry.cs",
+    "Assets/NextAsset/Runtime/Manifest/PackageManifest.cs",
+    "Assets/NextAsset/Runtime/Manifest/ManifestSerializer.cs",
+    "Assets/NextAsset/Runtime/Manifest/ManifestDeserializer.cs",
+    "Assets/NextAsset/Runtime/Manifest/ManifestReadOptions.cs",
+    "Assets/NextAsset/Runtime/Manifest/IntegrityCheck.cs",
+    "Assets/NextAsset/Runtime/Manifest/IManifestDecryptor.cs",
+    "Assets/NextAsset/Runtime/Manifest/AddressRules.cs",
+    "Assets/NextAsset/Runtime/Manifest/AddressConflictChecker.cs",
+    "Assets/NextAsset/Runtime/Manifest/PackageVersionFile.cs",
+    "Assets/NextAsset/Tests/EditMode/Manifest/NextAsset.Manifest.Tests.asmdef",
+    "Assets/NextAsset/Tests/EditMode/Manifest/ManifestRoundTripTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Manifest/AddressRuleTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Manifest/IntegrityAndDecryptTests.cs",
+    "Assets/NextAsset/Tests/EditMode/Manifest/VersionFileTests.cs"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "ManifestRoundTripTests.AC1_RoundTrip_PreservesAssetAndBundleFields 通过：含中文、特殊字符与深层目录的寻址键/所属包/包内加载名/依赖包集合逐项相等。"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "IntegrityAndDecryptTests.AC2_TamperedByte_FailsWithoutManifest 通过：逐字节篡改后开启校验的读取全部失败且 manifest 为 null。"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "IntegrityAndDecryptTests.AC3_IntegrityDisabled_ReadsUntamperedManifest 通过：关闭校验后未篡改清单读取成功且字段与开启校验一致。"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "ManifestRoundTripTests.AC4_UnsupportedHigherFormatVersion_Fails 通过：更高格式版本读取失败、manifest 为 null、错误描述含「版本」。"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "AddressRuleTests.AC5_Evaluate_LowercasesAndStripsExtension 与 AC5_ConflictChecker_DetectsDuplicateKeys 通过：输出统一小写、去扩展名；两条路径同键时返回冲突并含来源路径。"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "AddressRuleTests.AC6_FolderPrefixRewrite_RewritesAndOriginalPathMisses 通过：重写后的 ui/button 命中，重写前的 assets/prefabs/button 不命中。"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "AddressRuleTests.AC7_ExplicitMapping_OverridesAutomaticRules 通过：显式映射覆盖前缀规则，未映射资源仍走自动规则。"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "ManifestRoundTripTests.AC8_RuntimeIndices_ResolveAssetAndBundle 通过：寻址键、包名与包标识（默认等于包名）查询命中同一条目。"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "ManifestRoundTripTests.AC9_RuntimeManifestBytes_DoNotContainAssetProjectPath 通过：真机清单原始字节含寻址键但不含资源工程路径、.prefab 扩展名与 Assets/ 前缀。"
+    },
+    {
+      "id": "AC-10",
+      "status": "passed",
+      "evidence": "VersionFileTests.AC10_VersionFile_WriteReadAndMissing / AC10_HashFile_IsIndependentFromVersionFile / AC10_EmptyFile_ReportsEmpty 通过：写读一致、覆盖为单行、删除返回 NotFound、空文件返回 Empty、版本与哈希文件相互独立。"
+    },
+    {
+      "id": "AC-11",
+      "status": "passed",
+      "evidence": "IntegrityAndDecryptTests.AC11_MountedDecryptor_ReadsEncryptedManifest 与 AC11_DecryptFailureAndIntegrityFailure_AreDistinguishable 通过：挂载解密器可读密文，未挂载同字节失败，解密失败与完整性失败错误描述可区分。"
+    },
+    {
+      "id": "AC-12",
+      "status": "passed",
+      "evidence": "ManifestRoundTripTests.AC12_MissingOrTruncatedFields_FailWithoutPartialManifest 通过：0..N-1 全部截断长度失败且 manifest 为 null，缺字段明文读取失败。"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Manifest -testResults \"$PWD/Logs/manifest-editmode.xml\" -logFile \"$PWD/Logs/manifest-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "绿灯：Logs/manifest-editmode.xml root total=18 passed=18 failed=0 inconclusive=0 skipped=0 result=Passed，Unity 退出码 0；测试数大于 0，非「匹配 0 个测试」。"
+    }
+  ],
+  "review": [
+    {
+      "id": "R-1",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Manifest/ManifestDeserializer.cs:144",
+      "summary": "ReadStringArray 的长度越界分支未写入 BufferReader.Error（前一次成功读取已清空），传播出的「包条目 i 读取失败」缺少具体原因；读取仍正确失败，仅可诊断性下降。",
+      "resolved": false
+    },
+    {
+      "id": "R-2",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Manifest/ManifestDeserializer.cs:74",
+      "summary": "assetCount/bundleCount 仅以 > reader.Remaining 拦截，允许按 Remaining 规模分配引用数组（约为输入的 8 倍放大）；未达到无界分配，但可收紧为 Remaining/最小条目字节数。",
+      "resolved": false
+    },
+    {
+      "id": "R-3",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Manifest/BundleEntry.cs:8",
+      "summary": "FRD REQ-2 列出包标识与文件名，设计字段表将包标识建模为「默认等于包名」并省略文件名字段；实现按设计执行，该字段缺口留给构建/加载切片裁决。",
+      "resolved": false
+    },
+    {
+      "id": "R-4",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Manifest/ManifestSerializer.cs:39",
+      "summary": "写入端不校验包下标范围，越界下标可写出、读取端会拒绝，形成写读不对称；测试仅使用合法数据。",
+      "resolved": false
+    },
+    {
+      "id": "R-5",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Manifest/PackageManifest.cs:71",
+      "summary": "每次 TryGetAsset 都 ToLowerInvariant 产生一次小字符串分配；这正是设计「运行期查询仅做小写归一」的要求，非热循环，记录而不改。",
+      "resolved": false
+    }
+  ],
+  "residual_risks": [
+    "FRD REQ-2 的「包标识」在设计中默认等于包名、「文件名」字段被省略；构建/加载切片若需要可区分的标识或文件名，需递增格式版本并同步读写两端（见 R-3）。",
+    "清单格式版本 1 的字段集一旦被构建切片消费即成为产物契约，后续字段增删必须递增 CurrentFormatVersion 并同步 ManifestSerializer/ManifestDeserializer。",
+    "ManifestDeserializer 在关闭校验时忽略解析完成后的尾随字节；开启校验时由 CRC32 覆盖整段字节，因此仅在关闭校验路径存在该宽松点。",
+    "CRC32 只用于传输损坏检测，不具备抗篡改安全性；这是设计明确的范围（仅挂载点，不内置加密算法）。",
+    "Unity 首次导入会自动把 Assets/Settings/URP-*.asset 的 k_AssetVersion 从 9 升到 11；该副作用不属于本切片，已在提交前用 git checkout 还原，未纳入任何提交。"
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": [
+      "红灯（桩实现）：Unity EditMode total=18 passed=5 failed=13，ExitCode=2，失败测试名含 NextAsset.Manifest.Tests.ManifestRoundTripTests.AC1_RoundTrip_PreservesAssetAndBundleFields（消息「读取器未实现」）、NextAsset.Manifest.Tests.AddressRuleTests.AC5_Evaluate_LowercasesAndStripsExtension（Expected \"assets/scenes/main\" But was \"Assets/Scenes/Main.unity\"）、NextAsset.Manifest.Tests.VersionFileTests.AC10_VersionFile_WriteReadAndMissing（Expected Found But was NotFound）、NextAsset.Manifest.Tests.IntegrityAndDecryptTests.AC3_IntegrityDisabled_ReadsUntamperedManifest（Expected True But was False）。"
+    ],
+    "green": [
+      "绿灯（完整实现）：Unity EditMode total=18 passed=18 failed=0 inconclusive=0 skipped=0 result=Passed，ExitCode=0；AC-1..AC-12 对应断言全部通过。"
+    ]
+  },
+  "loop": {
+    "cycles_used": 1,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "plan_version 写为 2 而非任务包示例中的 1：交付自查脚本 delivery_contracts.py 将 plan_version 与设计 frontmatter 的 version（设计 v2 / 计划 v2）比对，写 1 会使自查输出 ok:false；为满足「自查必须 ok:true」采用 2。",
+    "ManifestReadOptions 增加 PackageName 属性：设计的解密挂载契约要求解密器入参含包名，但设计选项清单未指明包名来源；以其作为解密上下文入参，明文读取忽略。",
+    "AddressRules 多条前缀规则同时命中时采用最长源前缀优先（设计未规定并列规则的选择）；该选择与注册顺序无关且确定。",
+    "设计升到 v3（明确包产物文件名等于包名），本结果 plan_version 随之改为 3；实现未改动。",
+    "设计升到 v4（规定文件哈希 CRC32 小写八位十六进制），本结果 plan_version 随之改为 4；实现未改动。"
+  ],
+  "blocker": null
+}

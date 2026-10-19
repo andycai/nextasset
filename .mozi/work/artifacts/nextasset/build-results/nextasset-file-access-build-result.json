@@ -1,0 +1,165 @@
+{
+  "plan": "nextasset-file-access",
+  "plan_version": 2,
+  "status": "passed",
+  "changed_files": [
+    "Assets/NextAsset/Runtime/FileAccess/BuiltinFileAccess.cs",
+    "Assets/NextAsset/Runtime/FileAccess/EditorFileAccess.cs",
+    "Assets/NextAsset/Runtime/FileAccess/FileAccessFactory.cs",
+    "Assets/NextAsset/Runtime/FileAccess/FileRootResolver.cs",
+    "Assets/NextAsset/Runtime/FileAccess/IBundleDecryptor.cs",
+    "Assets/NextAsset/Runtime/FileAccess/IFileAccess.cs",
+    "Assets/NextAsset/Runtime/FileAccess/IPlatformBridge.cs",
+    "Assets/NextAsset/Runtime/FileAccess/PlatformFileAccess.cs",
+    "Assets/NextAsset/Runtime/FileAccess/SandboxFileAccess.cs",
+    "Assets/NextAsset/Tests/EditMode/FileAccess/DecryptAndPathTests.cs",
+    "Assets/NextAsset/Tests/EditMode/FileAccess/FileAccessContractTests.cs",
+    "Assets/NextAsset/Tests/EditMode/FileAccess/NextAsset.FileAccess.Tests.asmdef",
+    "Assets/NextAsset/Tests/EditMode/FileAccess/StubFileAccess.cs"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.Sandbox_WriteThenRead_RoundTripsBytesExactly：写入 {0,1,2,0x7F,0x80,0xFF,42} 后 ReadAllBytes 逐字节相等（19/19 通过）。"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.Builtin_ReadAllAndStream_ProduceIdenticalBytes：64 字节按 7 字节分块流读与整体读取逐字节相等。"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.ReadMissing_ReturnsFailureWithoutThrowing：ReadAllBytes/OpenRead/GetSize 对缺失文件均 Success=false 且无异常。"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.Builtin_RejectsWriteAndDelete_WithoutSideEffects：写入与删除均失败，目录条目集合前后一致，既有文件未被删除。"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.Sandbox_WriteCreatesMissingNestedDirectories：写入 a/b/c/deep.bin 成功并可读回相等。"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.DeleteMissing_FailsAndRepeatedDeleteDoesNotThrow：删除缺失文件返回失败且两次调用均无异常；删除已存在文件后再删同样无异常。"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.ListMissingDirectory_ReturnsEmpty：缺失目录 ListFiles 返回空集合、无异常。"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.ListFiles_MatchesActualFiles_ExcludingSubdirectories：list/ 下两个文件返回 {a.txt,b.txt}，不含 sub/c.txt，且与 Directory.GetFiles 一致。"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "FileAccessContractTests.EditorSource_ReadsProjectRelativeFile_ContentMatchesDisk：按 Packages/manifest.json 相对路径读取，内容与磁盘逐字节一致；写入返回失败。"
+    },
+    {
+      "id": "AC-10",
+      "status": "passed",
+      "evidence": "DecryptAndPathTests.DecryptorMount_ReturnsPlaintext_UnmountedReturnsCiphertext：未挂载读出 XOR 密文原样，挂载后 ReadAllBytes 与 OpenRead 均得明文；DecryptFailure_IsDistinguishableFromMissingFile 验证解密失败与文件不存在的错误描述不同。"
+    },
+    {
+      "id": "AC-11",
+      "status": "passed",
+      "evidence": "DecryptAndPathTests.MixedSeparators_ResolveToSameFile：a/b/c.bin、a\\b\\c.bin 与 a/./b/../b/c.bin 解析到同一文件。"
+    },
+    {
+      "id": "AC-12",
+      "status": "passed",
+      "evidence": "DecryptAndPathTests.MixedCaseFileName_PreservedExactly：MiXeD-CaSe.DAT 按原样写入、Exists 与读回正确，磁盘文件名逐字保持大小写。"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.FileAccess -testResults \"$PWD/Logs/fileaccess-editmode.xml\" -logFile \"$PWD/Logs/fileaccess-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "exit_code=0；XML total=19 passed=19 failed=0 skipped=0 result=Passed（含 StubSource 与全部 AC 用例）；日志中 error CS 计数 0。命令逐字取自设计 v2（无 -quit）。"
+    }
+  ],
+  "review": [
+    {
+      "id": "R-1",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/IFileAccess.cs:81",
+      "summary": "设计文件地图把 IFileAccess.cs 描述为「七方法接口与结果类型」，实际额外承载 FileAccessBase 抽象基类（共享路径规整/根内定位与只读实现）。选择理由：避免 Builtin/Sandbox/Editor 三处物理读重复；未新增文件、未改变 allowed_paths，故不新开周期。",
+      "resolved": true
+    },
+    {
+      "id": "R-2",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/BuiltinFileAccess.cs:13",
+      "summary": "审查发现三个未被引用的 public 属性（Builtin/Sandbox.RootPath、Editor.ProjectRoot）属推测性 API，已按简单优先原则移除并复跑同一命令（19/19）。",
+      "resolved": true
+    },
+    {
+      "id": "R-3",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/SandboxFileAccess.cs:98",
+      "summary": "挂载解密器后 OpenRead 需将整个文件读入内存再解密，超大加密包内存峰值高；设计决策 3 要求整体读取与流式读取都施加解密，本轮不偏离设计。",
+      "resolved": false
+    },
+    {
+      "id": "R-4",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/IFileAccess.cs:151",
+      "summary": "ListFiles 吞掉目录读取的全部 IO 异常并返回空；接口只有集合返回值、无错误通道，且设计只规定「目录不存在返回空集合」，权限错误会被静默等同为空。",
+      "resolved": false
+    },
+    {
+      "id": "R-5",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/IFileAccess.cs:191",
+      "summary": "沙盒逃逸防护基于 Path.GetFullPath 的字符串前缀比较，不解析符号链接；沙盒根内指向根外的 symlink 仍可越出。当前 AC 未要求 symlink 防护。",
+      "resolved": false
+    },
+    {
+      "id": "R-6",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/PlatformFileAccess.cs:12",
+      "summary": "平台来源未提供解密挂载（无 SetDecryptor）；计划 T-07 明确只把挂载点放在 SandboxFileAccess，平台侧解密留待平台适配切片。",
+      "resolved": false
+    },
+    {
+      "id": "R-7",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/FileAccess/IPlatformBridge.cs:11",
+      "summary": "本设计定义 IPlatformBridge，而 platform-adapters 设计的文件地图定义 Assets/NextAsset/Runtime/Platforms/PlatformBridge.cs，两处桥接接口归属重叠；本切片按自身设计执行，集成平台切片时需统一，否则 PlatformFileAccess 无法接入其桥接。",
+      "resolved": false
+    }
+  ],
+  "residual_risks": [
+    "压缩类平台的 StreamingAssets 不是普通文件系统路径（Android 下 Application.streamingAssetsPath 为 APK 内伪路径），BuiltinFileAccess 基于 System.IO 无法读取；需平台来源或 WebRequest 适配，超出本切片范围。",
+    "挂载解密器后的流式读取会把整个文件读入内存解密，超大加密包存在内存峰值（R-3）。",
+    "沙盒逃逸防护不解析符号链接（R-5）。",
+    "平台来源未提供解密挂载，联机模式下加密包经平台来源读取可能得到密文（R-6）。",
+    "IPlatformBridge（本切片）与 platform-adapters 的 PlatformBridge 归属重叠，集成时需统一（R-7）。",
+    "沙盒根布局（真机 persistentDataPath/NextAsset/<包名>，编辑器 <工程>/Library/NextAssetCache/NextAsset/<包名>）一经缓存与下载切片采用即成为用户缓存兼容边界，后续改动会导致既有缓存失效。"
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": "先写 19 个测试，仅提供可编译桩实现（各方法体 throw NotImplementedException），运行设计 v2 同一命令：XML total=19 passed=1 failed=18，退出码非 0。18 个失败覆盖全部契约，异常统一为 System.NotImplementedException，例：FileAccessContractTests.Sandbox_WriteThenRead_RoundTripsBytesExactly、ListMissingDirectory_ReturnsEmpty（Expected: No Exception to be thrown / But was: NotImplementedException）、DecryptAndPathTests.DecryptorMount_ReturnsPlaintext_UnmountedReturnsCiphertext、RootResolver_ProducesDistinctPackageScopedRoots。唯一通过项为不依赖实现的内存替身契约 StubSource_ImplementsSevenMethodContract。证据文件 Logs/fileaccess-editmode-red.xml。",
+    "green": "实现后同一命令：total=19 passed=19 failed=0 skipped=0 result=Passed，退出码 0，日志 error CS 为 0。首轮绿灯后只读审查移除 3 个未引用属性并复跑同一命令，终态仍 19/19、退出码 0。证据文件 Logs/fileaccess-editmode.xml。"
+  },
+  "loop": {
+    "cycles_used": 1,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "plan_version 记为 2：任务包写 1，但 delivery_contracts 的 build-result 校验用设计 frontmatter 的 version 比对 plan_version，本设计已升到 v2（foundation 结果同样记为 2）。按「自查必须输出 ok:true」的要求取 2；任务包中的 1 是设计升 v2 前的过时文本。",
+    "IFileAccess.cs 在接口与结果类型之外承载 FileAccessBase 抽象基类（物理目录来源共享的路径规整、根内定位与只读实现），以避免 Builtin/Sandbox/Editor 三处重复；未新增设计文件地图之外的文件，未改变 allowed_paths。",
+    "按任务要求不提交任何 .meta：Unity 导入生成的 FileAccess 目录与文件 .meta 保留在工作区未跟踪状态，由编排阶段统一生成并提交。",
+    "Unity 打开工程时自动重序列化 Assets/Settings/URP-Balanced.asset、URP-HighFidelity.asset、URP-Performant.asset（工作区遗留 M 状态，非本切片改动，未提交）。",
+    "红灯与绿灯各运行一次设计 v2 命令；红灯 XML 另行保留为 Logs/fileaccess-editmode-red.xml（同一命令产出被复制），绿灯终态为 Logs/fileaccess-editmode.xml。"
+  ],
+  "blocker": null
+}

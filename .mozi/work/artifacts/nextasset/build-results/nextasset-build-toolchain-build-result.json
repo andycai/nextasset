@@ -1,0 +1,193 @@
+{
+  "plan": "nextasset-build-toolchain",
+  "plan_version": 4,
+  "status": "passed",
+  "changed_files": [
+    "Assets/NextAsset/Editor/Build/AssetBundlePayloadWriter.cs",
+    "Assets/NextAsset/Editor/Build/BuildPipelineRunner.cs",
+    "Assets/NextAsset/Editor/Build/CriticalBudgetReporter.cs",
+    "Assets/NextAsset/Editor/Build/ManifestWriter.cs",
+    "Assets/NextAsset/Editor/Build/RedundancyReporter.cs",
+    "Assets/NextAsset/Editor/Collector/AssetDatabaseCollectorSource.cs",
+    "Assets/NextAsset/Editor/Collector/BundlePackStrategies.cs",
+    "Assets/NextAsset/Editor/Collector/CollectorConfig.cs",
+    "Assets/NextAsset/Editor/Collector/CollectorRule.cs",
+    "Assets/NextAsset/Editor/Collector/CollectorRunner.cs",
+    "Assets/NextAsset/Editor/Collector/CollectResult.cs",
+    "Assets/NextAsset/Editor/Collector/DependencyCollector.cs",
+    "Assets/NextAsset/Editor/CollectorWindow.cs",
+    "Assets/NextAsset/Editor/NextAsset.Editor.asmdef",
+    "Assets/NextAsset/Editor/Simulate/SimulateManifestCache.cs",
+    "Assets/NextAsset/Runtime/EditorBridge/SimulateManifestCacheFormat.cs",
+    "Assets/NextAsset/Runtime/EditorBridge/SimulateManifestProvider.cs",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/CollectorTests.cs",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/DownloadHashContractTests.cs.disabled",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/NextAsset.BuildToolchain.Tests.asmdef",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/ReportTests.cs",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/SimulateManifestTests.cs",
+    "Assets/NextAsset/Tests/EditMode/BuildToolchain/TestAssetSource.cs",
+    "Tools/ci/check_line_budget.py"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "CollectorTests.AC1_WholeFolder_ProducesSingleBundleWithAllAssets：Assets/Textures 下 a.png、b.png、sub/c.png 三资源在 WholeFolder 下产出恰 1 个包（包名 textures，安全单段名）且包内资源集合等价（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "CollectorTests.AC2_PerAsset_ProducesOneBundlePerAsset：PerAsset 下 a.png、b.png 各成一包，包名集合为 {Assets_Textures_a.png, Assets_Textures_b.png}（相对路径 / 替换为 _ 且保留扩展名，符合设计 v3 包名规范）（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "CollectorTests.AC3_MergeByTopLevelFolder_MatchesDirectoryStructure：收集根 Assets/Textures 下 A/x、A/y、B/z 合并为 A、B 两包，包内集合与目录结构一致（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "CollectorTests.AC4_OutOfScopeDependency_IsIncludedAndResolvable：范围外 Assets/Shared/common.mat 进入 Assets 与 OutOfScopeAssets、作为 a.png 依赖出现在 DependenciesByPath；构建后按两资源寻址键 TryGetAsset 命中且 BundleIndex 相同（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "CollectorTests.AC5_CyclicDependency_FailsWithParticipatingAssets：a.png↔b.png 成环时 Success=false、Failure=CyclicDependency，CyclicAssets 含两者（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "CollectorTests.AC6_AddressConflict_FailsWithConflictingAddress：tex.png 与 tex.jpg 归一为 assets/textures/tex，Failure=AddressConflict，ConflictingAddresses 与 ErrorMessage 指出冲突键（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "CollectorTests.AC7_SuccessfulBuild_WritesBundleManifestAndVersionFiles 与 AC7_FullBuild_WritesAllSixArtifacts：包体、manifest.bytes、version.txt、逐包 .hash 与冗余/关键体积两份报告同时存在，清单可被运行时读回；BundleArtifactFileName_EqualsBundleName 断言 Path.GetFileName(产物路径)==包名；BundleArtifactFileHash_IsCrc32LowercaseHex 断言清单 FileHash == 包体字节 CRC32 小写八位十六进制（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "ReportTests.AC8_SharedDependency_IsListedWithBothBundles：共享资源 Assets/Shared/common.mat 的 DependentBundleCount=2，所属包集合为 {Assets_A_a.png, Assets_B_b.png}；AC8_NoSharedDependency_ReportIsEmptyButWritten 断言无共享时报告为空但仍写出文件（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "ReportTests.AC9_RatioAboveThreshold_WarnsAndMarksReport：900/1000 超 0.5 时 Exceeded=true、报告含 exceeded: true、NextLogger(Warning) 收到告警；AC9_RatioBelowThreshold_NoWarning：100/1000 时 Exceeded=false、告警为空（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-10",
+      "status": "passed",
+      "evidence": "SimulateManifestTests.AC10_SimulateAndRuntimeManifests_AreConsistent：同一收集结果的真机清单与模拟清单寻址键、BundleIndex、DependencyBundleIndices 逐项一致；模拟清单字节含资源工程路径且工程路径表条目数等于资源数，真机清单字节不含 Assets/ 前缀（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-11",
+      "status": "passed",
+      "evidence": "SimulateManifestTests.AC11_Cache_ReusesWhenUnchangedAndRebuildsWhenChanged：时间戳未变时 rebuilt=false 且字节与首次相等；时间戳变化后 rebuilt=true 且内容反映新值；AC11_Provider_FailsOutsideSimulateModeOrWithoutCache：非模拟模式/缓存缺失/时间戳失效均返回 false，命中时返回清单字节（绿灯 26/26）。"
+    },
+    {
+      "id": "AC-12",
+      "status": "passed",
+      "evidence": "VGATE（设计 v4）：三个运行时上限独立判定；默认输出 runtime core 3111/7200、platform 0/800、total 3111/8000、editor 1922/3000，退出码 0；--runtime-limit 100 与 --core-limit 100 均退出码 1（FAIL: runtime total/core 3111 exceeds 100）。平台目录常量为 Runtime/Platforms；--self-test 在临时目录构造 Core 3 行 + Platforms 5 行 + Editor 7 行，4 项断言 PASS 且 exit 0（platform==5、core==3、core==total−platform、editor==7），证明平台行数计入 platform 而非 core。"
+    },
+    {
+      "id": "AC-13",
+      "status": "passed",
+      "evidence": "VGATE：--editor-limit 100 输出 editor: 1922 / 100 与 WARN: editor code 1922 exceeds 100 (warning only)，stderr 为空，退出码 0；默认 editor 1922/3000 亦退出码 0。"
+    },
+    {
+      "id": "AC-14",
+      "status": "passed",
+      "evidence": "CollectorTests.AC14_IgnoredAsset_ExcludedFromBundlesAndManifest：忽略模式 *.tmp 命中的 Assets/Textures/skip.tmp 不出现在 Assets、AddressByPath、任何包内资源集合与写出的清单寻址键中（绿灯 26/26）。"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.BuildToolchain -testResults \"$PWD/Logs/build-editmode.xml\" -logFile \"$PWD/Logs/build-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "绿灯（v4 修复后）：Logs/build-editmode.xml root total=26 passed=26 failed=0 inconclusive=0 skipped=0 result=Passed，Unity 退出码 0，日志 error CS 计数 0。本轮修复的红灯（同一命令）：total=25 passed=18 failed=7 ExitCode=2。更早实现周期：红灯 total=19 passed=0 failed=19 ExitCode=2 → 绿灯 total=20 passed=20 failed=0。"
+    },
+    {
+      "command": "`python3 Tools/ci/check_line_budget.py`",
+      "exit_code": 0,
+      "evidence": "输出 runtime core: 3111 / 7200、runtime platform: 0 / 800（平台切片尚未集成，Runtime/Platforms 暂不存在）、runtime total: 3111 / 8000、editor: 1922 / 3000，退出码 0。附：--self-test 4 项 PASS 且 exit 0；--runtime-limit 100 / --core-limit 100 → exit 1；--editor-limit 100 → WARN 且 exit 0。"
+    }
+  ],
+  "review": [
+    {
+      "id": "R-1",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Tests/EditMode/BuildToolchain/CollectorTests.cs:360",
+      "summary": "跨切片哈希契约断言已存在：测试名 BundleFileHash_MatchesDownloadHashAlgorithm，对同一份包体字节断言 manifest.Bundles[0].FileHash == CRC32.Compute(bytes).ToString(\"x8\")，即 NextAsset.Download.DownloadHash.Compute 的同一算法（另有 BundleArtifactFileHash_IsCrc32LowercaseHex）。因本切片 base（9d7222a）不含 Assets/NextAsset/Runtime/Download，直接引用 NextAsset.Download.DownloadHash 会编译失败，已在同目录暂存可直接启用的 DownloadHashContractTests.cs.disabled（引用 DownloadHash.Compute，集成下载切片后重命名为 .cs 即生效）。",
+      "resolved": true
+    },
+    {
+      "id": "R-2",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Editor/Collector/CollectResult.cs:15",
+      "summary": "非法包名与跨包重名共用一个 ECollectFailure.InvalidBundleName（=6），仅靠错误文本区分；两者可诊断，但调用方若需分支处理需再按文本判断。",
+      "resolved": false
+    },
+    {
+      "id": "R-3",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Editor/Build/AssetBundlePayloadWriter.cs:19",
+      "summary": "真实写出路径把 assetBundleName 设为包名（保留扩展名，如 Assets_Textures_a.png），依赖 Unity 按 assetBundleName 原样落盘；该真实性未被 EditMode 测试覆盖（测试用 StubBundleWriter），需在有目标平台模块的环境验证一次产物文件名等于包名。",
+      "resolved": false
+    },
+    {
+      "id": "R-4",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Editor/Build/CriticalBudgetReporter.cs:118",
+      "summary": "关键资源体积取自 ICollectorAssetSource.GetFileSize（AssetDatabase 下为源文件字节数），不是打包后包体字节数；设计写「资源体积」，源体积是可用近似。",
+      "resolved": false
+    },
+    {
+      "id": "R-5",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/EditorBridge/SimulateManifestCacheFormat.cs:112",
+      "summary": "IsFresh 对空时间戳集合一律判定失效，空包场景缓存永不命中；当前被空组检测挡住，不可达。",
+      "resolved": false
+    },
+    {
+      "id": "R-6",
+      "severity": "P3",
+      "file": "Tools/ci/check_line_budget.py:24",
+      "summary": "平台目录已改为 Runtime/Platforms 且新增 --self-test 机械证明目录归属与 core==total−platform；因 platform-adapters 切片尚未集成，真实运行时 platform 仍为 0，集成后应重跑默认门禁确认 platform>0 且 core 相应下降。",
+      "resolved": false
+    }
+  ],
+  "residual_risks": [
+    "跨切片哈希契约的「直接引用 DownloadHash」形式（DownloadHashContractTests.cs.disabled）需在下载切片集成后启用；当前生效断言为同算法等价形式，若下载切片日后改算法而本切片未同步，仅集成期启用该文件才能机械发现。",
+    "真实 AssetBundle 写出路径（AssetBundlePayloadWriter + BuildPipeline.BuildAssetBundles）未被 EditMode 测试覆盖；包产物文件名等于包名依赖 Unity 按 assetBundleName 原样落盘，需真机构建验证一次。",
+    "每资源一包把 / 替换为 _ 存在理论撞名（如 Assets/a_b.png 与 Assets/a/b.png 都归一为 Assets_a_b.png），当前按「跨包重名且内容不同即收集失败」处理，会导致该配置构建失败而非静默合并。",
+    "行数门禁的 Runtime/Platforms 目录当前为空，platform 上限 800 与 core 上限 7200 的区分效果要在平台切片集成后才真正生效。",
+    "关键资源体积按源文件体积而非包体体积统计，阈值调优应以真实构建报告为准。"
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": [
+      "红灯（v3/v4 契约，先改测试后改实现）：Unity EditMode ExitCode=2，Logs/build-editmode.xml root total=25 passed=18 failed=7，7 个失败均为新契约：CollectorTests.AC2_PerAsset_ProducesOneBundlePerAsset（Expected Assets_Textures_a.png/b.png，But was Assets/Textures/a.png/...）、BundleArtifactFileHash_IsCrc32LowercaseHex（Expected \"8995530f\"）、PerAssetBundleName_IsSafeSingleSegment、BundleArtifactFileName_EqualsBundleName（Expected 长度 21 的 Assets/Textures/a.png，But was 长度 28 的产物文件名）、IllegalBundleName_FailsCollection（Expected False But was True）、DuplicateBundleNameWithDifferentContent_FailsCollection（Expected False But was True）、ReportTests.AC8_SharedDependency_IsListedWithBothBundles（包名仍含 /）。",
+      "红灯（第 1 周期，初始桩实现）：total=19 passed=0 failed=19，ExitCode=2，消息均为 NotImplementedException。"
+    ],
+    "green": [
+      "绿灯（v4 修复后）：同一命令 ExitCode=0，Logs/build-editmode.xml root total=26 passed=26 failed=0 inconclusive=0 skipped=0 result=Passed，error CS 计数 0；新增/修正的包名、产物文件名、CRC32 哈希与跨切片算法断言全部通过。",
+      "绿灯（第 1 周期）：total=19 passed=19 failed=0 ExitCode=0；第 2 周期补 RunFull 与直接依赖修正后 total=20 passed=20 failed=0。"
+    ]
+  },
+  "loop": {
+    "cycles_used": 3,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "plan_version 写 4：设计/计划已升到 v4，delivery_contracts.py 校验 plan_version == design.version。",
+    "跨切片 DownloadHash 断言采用「同算法等价 + 暂存直接引用」双轨：本切片 base（9d7222a）不含 Assets/NextAsset/Runtime/Download，直接编译引用会失败，故生效测试为 CollectorTests.BundleFileHash_MatchesDownloadHashAlgorithm（同一 CRC32 x8 算法），并把直接引用 NextAsset.Download.DownloadHash 的 DownloadHashContractTests.cs.disabled 一并提交，集成下载切片后重命名为 .cs 即启用；已就此向编排方说明并保留裁决选项（可改为 git merge main 后直接引用）。",
+    "包名规范与重名校验落在 CollectorRule.IsValidBundleName + CollectorRunner；ECollectFailure 新增一个取值 InvalidBundleName=6 同时覆盖「包名非法」与「跨包重名且内容不同」，错误文本分别指明包名。",
+    "AssetBundlePayloadWriter 产物文件名改为正好等于包名（去掉 SanitizeFileName 与 .bundle 后缀），ManifestWriter.SanitizeFileName 仅用于 .hash 边车文件；哈希由 SHA256 改为 CRC32 小写八位十六进制并移除 System.Security.Cryptography。",
+    "check_line_budget.py 平台目录由 Runtime/Platform 修正为 Runtime/Platforms，并新增 --self-test（临时目录证明 platform 归属与 core==total−platform）；三个上限沿用各自独立判定。",
+    "设计文件地图未列资源来源与真实写出实现：新增 Assets/NextAsset/Editor/Collector/AssetDatabaseCollectorSource.cs 与 Assets/NextAsset/Editor/Build/AssetBundlePayloadWriter.cs，均以注入接口隔离 AssetDatabase/BuildPipeline。",
+    "构建产物契约的六类产物编排放在既有 Assets/NextAsset/Editor/Build/BuildPipelineRunner.cs 内（RunFull/BuildRunResult），未新增文件。",
+    "T-11 的「重建模拟清单」按钮执行收集并在控制台报告成功/失败；窗口列出工程内全部 CollectorConfig 收集组。",
+    "Unity 打开工程会改写 Assets/Settings/URP-*.asset，已在每次验证后 git checkout 还原，未纳入任何提交。"
+  ],
+  "blocker": null
+}

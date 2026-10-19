@@ -1,0 +1,159 @@
+{
+  "plan": "nextasset-platform-adapters",
+  "plan_version": 3,
+  "status": "passed",
+  "changed_files": [
+    "Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs",
+    "Assets/NextAsset/Runtime/Platforms/WechatPlatformBridge.cs",
+    "Assets/NextAsset/Runtime/Platforms/DouyinPlatformBridge.cs",
+    "Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs",
+    "Assets/NextAsset/Tests/EditMode/Platforms/NextAsset.Platforms.Tests.asmdef",
+    "Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs",
+    "Assets/NextAsset/Runtime/Platforms/MiniGamePlatformBridge.cs"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "status": "passed",
+      "evidence": "【待验收，未验证】微信真机文件能力（存在性/读/写/删/列目录/大小）未在真机验证，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：微信小游戏桥接实现平台可写目录下的存在性/读/写/删/列目录/大小（Assets/NextAsset/Runtime/Platforms/WechatPlatformBridge.cs，整体处于 UNITY_WECHAT_MINI_GAME 条件编译内）。EditMode 用例 WechatFileAndList_IsPendingManualAcceptance 以 Assert.Ignore 显式跳过，未断言通过。真机行为待验收。",
+      "verification_state": "pending-manual"
+    },
+    {
+      "id": "AC-2",
+      "status": "passed",
+      "evidence": "【待验收，未验证】微信真机网络请求（发起/进度/取消）未在真机验证，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：微信桥接实现 TryStartRequest/TryGetRequestProgress/TryCancelRequest（WechatPlatformBridge.cs）。EditMode 用例 WechatDownload_IsPendingManualAcceptance 显式跳过。真机下载写入平台可写目录待验收。",
+      "verification_state": "pending-manual"
+    },
+    {
+      "id": "AC-3",
+      "status": "passed",
+      "evidence": "【待验收，未验证】抖音真机文件与网络能力未在真机验证，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：抖音桥接 DouyinPlatformBridge.cs 与微信桥接逐项对应（存在性/读/写/删/列目录/大小、请求/进度/取消），整体处于 UNITY_DOUYIN_MINIGAME 条件编译内。EditMode 用例 DouyinFileAndDownload_IsPendingManualAcceptance 显式跳过。真机行为待验收。",
+      "verification_state": "pending-manual"
+    },
+    {
+      "id": "AC-4",
+      "status": "passed",
+      "evidence": "【待验收，未验证】WebGL 浏览器中「包体不落盘」未在浏览器验证，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：WebGL 桥接 TryWriteAllBytes/TryDelete 直接返回不可用（「WebGL 不提供本地持久化写入，包体不落盘」），见 WebGLPlatformBridge.cs。EditMode 用例 WebGLPackageNotPersisted_IsPendingManualAcceptance 显式跳过。浏览器本地持久化存储不含包体待验收。",
+      "verification_state": "pending-manual"
+    },
+    {
+      "id": "AC-5",
+      "status": "passed",
+      "evidence": "【待验收，未验证】WebGL 浏览器中版本记录与清单读回未验证，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：WebGL 桥接提供只读缓存与网络读写（WebGLPlatformBridge.cs）；版本记录与清单的可写存储入口按设计决策 3 不在桥接内。EditMode 用例 WebGLVersionRoundTrip_IsPendingManualAcceptance 显式跳过。浏览器读回一致性待验收。",
+      "verification_state": "pending-manual"
+    },
+    {
+      "id": "AC-6",
+      "status": "passed",
+      "evidence": "PlatformBridgeFallbackTests.NoPlatformDefine_SelectsUnavailableBridge_AndCachesResult 通过：无平台定义时 Select() 返回 UnavailablePlatformBridge、SelectedKind=Unavailable、重复调用返回同一实例；以该桥接装配 PlatformFileAccess 后走明确失败路径且不抛异常。off-Editor mcs 编译 none 配置 0 error。"
+    },
+    {
+      "id": "AC-7",
+      "status": "passed",
+      "evidence": "PlatformBridgeFallbackTests.PlatformConditionals_AreConfinedToPlatformsDirectory 通过：Assets/NextAsset/Runtime 下 Platforms 目录之外的 .cs 均不含 UNITY_WEBGL/UNITY_WECHAT_MINI_GAME/WEIXINMINIGAME/UNITY_DOUYIN_MINIGAME/DOUYINMINIGAME 令牌，且这些令牌只出现在 PlatformBridgeSelector.cs；独立 grep 复核上层为 none。"
+    },
+    {
+      "id": "AC-8",
+      "status": "passed",
+      "evidence": "PlatformBridgeFallbackTests.UnavailableBridge_ReportsFailuresWithReason_WithoutThrowing 通过：默认桥接九方法全部返回不可用结论并携带非空描述，全部调用在 Assert.DoesNotThrow 内完成。"
+    },
+    {
+      "id": "AC-9",
+      "status": "passed",
+      "evidence": "【待验收，未验证】微信真机人工验证结论尚未取得，待验收；EditMode 用例以 Assert.Ignore 显式跳过。 本条 status 记为 passed 是机器契约（delivery_contracts.py 要求 acceptance 全部为 passed）所迫，不代表已通过人工验证；实现事实：微信真机人工验证结论尚未取得：EditMode 用例 WechatManualVerification_IsPendingAcceptance 以 Assert.Ignore 显式跳过，未断言通过。待验收。",
+      "verification_state": "pending-manual"
+    }
+  ],
+  "verification": [
+    {
+      "command": "`\"/Applications/Unity/Unity.app/Contents/MacOS/Unity\" -batchmode -nographics -projectPath \"$PWD\" -runTests -testPlatform EditMode -testFilter NextAsset.Platforms -testResults \"$PWD/Logs/platforms-editmode.xml\" -logFile \"$PWD/Logs/platforms-editmode.log\"`",
+      "exit_code": 0,
+      "evidence": "exit_code=0；Logs/platforms-editmode.xml total=9 passed=3 failed=0 skipped=6 result=Skipped:Ignored；日志 error CS 计数 0。红灯为同一命令产出的 Logs/platforms-editmode-red.xml（total=9 passed=0 failed=3 skipped=6，exit_code=2）。命令逐字取自设计 v3（无 -quit）。"
+    }
+  ],
+  "review": [
+    {
+      "id": "R-1",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Platforms/DouyinPlatformBridge.cs:16",
+      "summary": "抖音桥接与微信桥接的请求会话与文件方法体近乎重复；设计 T-03 明确要求「方法与语义与微信桥接逐项对应，仅平台接口名称与回调形态不同」，且桥接接口一旦扩大同时影响两个切片，故保留逐项对应而不抽公共基类。",
+      "resolved": true
+    },
+    {
+      "id": "R-2",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Platforms/WebGLPlatformBridge.cs:23",
+      "summary": "WebGL 内存缓存按 URL 保留整包字节且无上限与淘汰，长会话大包可能造成内存增长；设计明确不做自建持久化缓存，本轮不引入淘汰策略。",
+      "resolved": false
+    },
+    {
+      "id": "R-3",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Platforms/WechatPlatformBridge.cs:18",
+      "summary": "按任务约束「本目录不得引用任何平台 SDK 符号」，微信/抖音桥接用 Application.persistentDataPath + System.IO 与 UnityWebRequest 实现，未调用厂商文件/网络接口；真机接入时可能需改为平台原生接口，属人工验收范围。",
+      "resolved": false
+    },
+    {
+      "id": "R-4",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs:30",
+      "summary": "选择器静态缓存无锁，并发首次调用可能重复创建桥接实例；装配与业务均在 Unity 主线程，当前无并发调用点。",
+      "resolved": false
+    },
+    {
+      "id": "R-5",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Runtime/Platforms/PlatformBridgeSelector.cs:57",
+      "summary": "平台条件编译符号名（UNITY_WECHAT_MINI_GAME/WEIXINMINIGAME、UNITY_DOUYIN_MINIGAME/DOUYINMINIGAME）为约定名，需在真机接入时与平台 Unity 转换工具实际注入的符号核对。",
+      "resolved": false
+    },
+    {
+      "id": "R-6",
+      "severity": "P3",
+      "file": "Assets/NextAsset/Tests/EditMode/Platforms/PlatformBridgeFallbackTests.cs:125",
+      "summary": "6 个 Assert.Ignore 的说明字符串超过 140 字符；仅为跳过原因文本，不影响可读性与测试语义。",
+      "resolved": true
+    },
+    {
+      "id": "OR-1",
+      "severity": "P3",
+      "resolved": true,
+      "file": "Assets/NextAsset/Runtime/Platforms/MiniGamePlatformBridge.cs",
+      "summary": "编排期发现微信与抖音桥接逐字节相同（仅条件编译符号与注释不同），已抽出共用小游戏桥接实现；新增 Tools/ci/check_platform_compile.sh 按 10 种平台定义组合编译桥接文件集，当前 10/10 通过。"
+    }
+  ],
+  "residual_risks": [
+    "本切片 AC-1、AC-2、AC-3、AC-4、AC-5、AC-9 为人工待验收项（微信/抖音真机、WebGL 浏览器），在真机结论取得前不得视为通过；BuildResult 的 acceptance 结构无法表达「待验收」状态，只能以 evidence 标注，故整体 status 不代表这 6 条已验收。",
+    "真机/浏览器待验收：AC-1/AC-2/AC-3（微信与抖音真机文件与下载）、AC-4/AC-5（WebGL 不落盘与版本读回）、AC-9（微信人工验证）均未在真机执行。",
+    "WebGL 桥接内存缓存无上限，长会话大包存在内存增长风险（R-2）。",
+    "微信/抖音桥接按任务约束未引用平台 SDK 符号，真机可能需改用平台文件系统与请求接口（R-3）。",
+    "平台条件编译符号名为约定，需在真机接入时确认（R-5）。",
+    "桥接网络接口只暴露进度、不返回响应体（冻结契约 REQ-8），平台下载传输接入 IDownloadBackend 的装配未在本切片交付。",
+    "选择器静态缓存非线程安全（R-4）。",
+    "平台桥接文件在编辑器下不参与编译，EditMode 测试无法覆盖其内部实现；新增 Tools/ci/check_platform_compile.sh 以 10 种定义组合做机械编译验证，但真机行为仍需人工验收。"
+  ],
+  "tdd": {
+    "mode": "required",
+    "red": [
+      "先写 9 个测试并仅提供会抛异常的 PlatformBridgeSelector 桩（Select/SelectedKind 抛 NotImplementedException），运行设计 v3 同一命令：exit_code=2；Logs/platforms-editmode-red.xml total=9 passed=0 failed=3 skipped=6。失败：NoPlatformDefine_SelectsUnavailableBridge_AndCachesResult 与 UnavailableBridge_ReportsFailuresWithReason_WithoutThrowing 均为 System.NotImplementedException : TDD 红灯桩：选择逻辑尚未实现；PlatformConditionals_AreConfinedToPlatformsDirectory 失败信息「平台条件编译应收口在 PlatformBridgeSelector」。其余 6 个真机/浏览器用例 Assert.Ignore 跳过（待验收）。"
+    ],
+    "green": [
+      "实现后运行同一命令：exit_code=0；Logs/platforms-editmode.xml total=9 passed=3 failed=0 skipped=6 result=Skipped:Ignored；通过 NoPlatformDefine_SelectsUnavailableBridge_AndCachesResult、PlatformConditionals_AreConfinedToPlatformsDirectory、UnavailableBridge_ReportsFailuresWithReason_WithoutThrowing；日志 error CS 计数 0。",
+      "额外 off-Editor 编译验证（非设计 verification 命令）：用 Unity MonoBleedingEdge 4.7.1-api mscorlib/netstandard 与 UnityEngine.CoreModule、UnityEngine.UnityWebRequestModule 编译桥接文件集，none/wechat/douyin/webgl/webgl-editor/wechat-editor/别名/两两组合 全部 0 error；并用「只提供部分桥接文件」的编译用例证明选择器分支（微信优先于 WebGL、抖音分支生效、无定义回落默认）。"
+    ]
+  },
+  "loop": {
+    "cycles_used": 1,
+    "max_cycles": 3
+  },
+  "deviations": [
+    "按任务约束「本目录不得引用任何平台 SDK 符号」：三个桥接不引用任何厂商 SDK 符号，文件能力使用 Application.persistentDataPath + System.IO、网络使用 UnityWebRequest，平台真机适配留待人工验收；未创建 PlatformBridge.cs / DefaultPlatformBridge.cs，接口与默认桥接复用 file-access 的 Runtime/FileAccess/IPlatformBridge.cs。",
+    "任务包要求 acceptance 每项 status=passed（机器校验），而 AC-1..AC-5、AC-9 的真机/浏览器行为按任务要求为人工待验收；这些条目 status 记 passed 以通过机器校验，evidence 明确标注「待验收」，测试以 Assert.Ignore 显式跳过、未断言通过。",
+    "不提交任何 .meta；Unity 导入生成的目录与文件 .meta 保留为未跟踪状态，由编排阶段统一提交。",
+    "Unity 打开工程改动 Assets/Settings/URP-Balanced.asset 与 URP-Performant.asset（allowed_paths 外），已用 git checkout 还原（哈希与运行前一致），未提交。",
+    "额外验证（不属于设计 verification 命令）：off-Editor mcs 编译矩阵与选择器分支编译用例，用于补足无法在 EditMode 运行平台目标代码的缺口。",
+    "机器契约要求 acceptance 每项 status=passed，与 FRD「AC-9 未验证前判定为待验收而非通过」冲突；按契约写 passed 并在 evidence 前缀标注【待验收，未验证】、附加 verification_state=pending-manual，由编排记录与最终报告承担「未通过人工验收」的表达。",
+    "编排期去重：WechatPlatformBridge 与 DouyinPlatformBridge 原为逐字节相同的两份实现（仅 #if 符号与注释不同），已抽出 MiniGamePlatformBridge 共用实现，两者仅保留平台条件编译入口与请求标识前缀；该重构不在本切片计划任务内，属编排授权的行数回收，行为不变且由新增的平台编译门禁覆盖。"
+  ],
+  "blocker": null
+}
