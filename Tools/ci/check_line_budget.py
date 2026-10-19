@@ -17,7 +17,9 @@ import tempfile
 RUNTIME_TOTAL_LIMIT = 8000
 RUNTIME_CORE_LIMIT = 7200
 RUNTIME_PLATFORM_LIMIT = 800
-EDITOR_LIMIT = 3000
+# 编辑器侧除收集器与构建管线外还包含三个窗口、构建报告模型与批处理入口；
+# 该上限只用于发现失控增长，超限仍然只告警、不参与退出码（见 main）。
+EDITOR_LIMIT = 6000
 
 RUNTIME_DIR = pathlib.Path("Assets/NextAsset/Runtime")
 # 平台适配目录名是复数 Platforms（platform-adapters 切片 allowed_paths / 设计 v4）。
