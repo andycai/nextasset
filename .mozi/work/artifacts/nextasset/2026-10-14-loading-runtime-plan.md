@@ -1,10 +1,10 @@
 ---
 artifact_type: plan
 feature_id: nextasset-loading-runtime
-version: 2
+version: 3
 status: derived
 design: .mozi/work/artifacts/nextasset/2026-10-14-loading-runtime-design.md
-design_version: 2
+design_version: 3
 ---
 
 # 计划：LoadingRuntime（包缓存、句柄、加载 API 与运行模式）
