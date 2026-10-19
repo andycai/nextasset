@@ -6,6 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Samples/Space Shooter/Boot.unity
+    guid: 9fc0d4010bbf28b4594072e72b8655ab
+  - enabled: 1
+    path: Assets/Samples/Space Shooter/GameRes/Scene/scene_home.unity
+    guid: d1f972c576a5e20448964044e23ac974
+  - enabled: 1
+    path: Assets/Samples/Space Shooter/GameRes/Scene/scene_battle.unity
+    guid: 367249c8f14b3a041b2a5c9a2b7de7a5
   m_configObjects: {}
