@@ -164,12 +164,49 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentNullException(nameof(build));
             }
 
+            return BuildManifestCore(collect, build, packageName, packageVersion, GetAssetName);
+        }
+
+        /// <summary>
+        /// 编辑器模拟清单：包划分与依赖关系同真机清单一致，但场景条目的包内加载名保留工程路径，
+        /// 因为本机场景加载接口接受工程路径而不是包内文件名。真机清单不得携带工程路径。
+        /// </summary>
+        public static PackageManifest BuildEditorSimulationManifest(
+            CollectResult collect,
+            string packageName,
+            string packageVersion)
+        {
+            if (collect == null)
+            {
+                throw new ArgumentNullException(nameof(collect));
+            }
+
+            if (!collect.Success)
+            {
+                throw new InvalidOperationException("收集未成功，拒绝生成编辑器模拟清单");
+            }
+
+            return BuildManifestCore(
+                collect,
+                null,
+                packageName,
+                packageVersion,
+                path => IsScene(path) ? path : GetAssetName(path));
+        }
+
+        private static PackageManifest BuildManifestCore(
+            CollectResult collect,
+            BuildOutput build,
+            string packageName,
+            string packageVersion,
+            Func<string, string> assetNameOf)
+        {
             var bundleIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
             var bundleEntries = new List<BundleEntry>();
             for (int i = 0; i < collect.Bundles.Count; i++)
             {
                 CollectedBundle bundle = collect.Bundles[i];
-                BundleArtifact artifact = FindArtifact(build, bundle.BundleName);
+                BundleArtifact artifact = build != null ? FindArtifact(build, bundle.BundleName) : null;
                 string[] addresses = AddressesOf(collect, bundle);
                 bundleIndexByName[bundle.BundleName] = bundleEntries.Count;
                 bundleEntries.Add(new BundleEntry(
@@ -198,8 +235,8 @@ namespace NextAsset.Editor.Build
                 assetEntries.Add(new AssetEntry(
                     address,
                     bundleIndex,
-                    GetAssetName(path),
-                    DependencyBundleIndices(collect, path, bundleIndexByName)));
+                    assetNameOf(path),
+                    DependencyBundleIndices(collect, path, bundleIndexByName, bundleIndex)));
             }
 
             return new PackageManifest(
@@ -285,36 +322,60 @@ namespace NextAsset.Editor.Build
             return null;
         }
 
+        /// <summary>
+        /// 资源加载前必须就绪的其它包下标：取依赖的传递闭包，并排除资源自己所在的包。
+        /// 传递闭包是必需的——共享资源被挪到单独的包后，它的依赖不会自动出现在同一包里；
+        /// 排除自身则避免加载器把自己登记成自己的依赖。
+        /// </summary>
         private static int[] DependencyBundleIndices(
             CollectResult collect,
             string assetPath,
-            Dictionary<string, int> bundleIndexByName)
+            Dictionary<string, int> bundleIndexByName,
+            int ownerBundleIndex)
         {
-            if (!collect.DependenciesByPath.TryGetValue(assetPath, out string[] dependencies) || dependencies == null)
+            var indices = new SortedSet<int>();
+            var visited = new HashSet<string>(StringComparer.Ordinal) { assetPath };
+            var queue = new Queue<string>();
+            queue.Enqueue(assetPath);
+            while (queue.Count > 0)
             {
-                return Array.Empty<int>();
-            }
-
-            var indices = new List<int>();
-            for (int i = 0; i < dependencies.Length; i++)
-            {
-                string bundleName = FindBundleNameOf(collect, dependencies[i]);
-                if (bundleName != null
-                    && bundleIndexByName.TryGetValue(bundleName, out int index)
-                    && !indices.Contains(index))
+                string current = queue.Dequeue();
+                if (!collect.DependenciesByPath.TryGetValue(current, out string[] dependencies) || dependencies == null)
                 {
-                    indices.Add(index);
+                    continue;
+                }
+
+                for (int i = 0; i < dependencies.Length; i++)
+                {
+                    string dependency = dependencies[i];
+                    if (!visited.Add(dependency))
+                    {
+                        continue;
+                    }
+
+                    queue.Enqueue(dependency);
+                    string bundleName = FindBundleNameOf(collect, dependency);
+                    if (bundleName != null
+                        && bundleIndexByName.TryGetValue(bundleName, out int index)
+                        && index != ownerBundleIndex)
+                    {
+                        indices.Add(index);
+                    }
                 }
             }
 
-            indices.Sort();
-            return indices.ToArray();
+            return new List<int>(indices).ToArray();
         }
 
         private static string GetAssetName(string assetPath)
         {
             int slash = assetPath.LastIndexOf('/');
             return slash >= 0 ? assetPath.Substring(slash + 1) : assetPath;
+        }
+
+        private static bool IsScene(string assetPath)
+        {
+            return assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>写出真机清单、版本记录与全部包哈希文件；构建失败时拒绝写出。</summary>

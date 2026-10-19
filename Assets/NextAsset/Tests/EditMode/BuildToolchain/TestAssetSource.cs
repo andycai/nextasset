@@ -86,28 +86,40 @@ namespace NextAsset.BuildToolchain.Tests
         }
     }
 
-    /// <summary>确定性包体写出桩：文件名与哈希由包名与资源集合决定。</summary>
+    /// <summary>确定性包体写出桩：一次调用写出整批包，文件名与哈希由包名与资源集合决定。</summary>
     internal sealed class StubBundleWriter : IBundlePayloadWriter
     {
         public bool ThrowOnWrite { get; set; }
 
         public int WriteCount { get; private set; }
 
-        public BundleArtifact Write(string bundleName, IReadOnlyList<string> assetPaths, string outputDirectory)
+        /// <summary>写入口被调用次数；批式契约要求一次构建只调用一次。</summary>
+        public int CallCount { get; private set; }
+
+        public IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
         {
-            WriteCount++;
+            CallCount++;
             if (ThrowOnWrite)
             {
                 throw new InvalidOperationException("模拟包体写出失败");
             }
 
             System.IO.Directory.CreateDirectory(outputDirectory);
-            // 与真实写出路径一致：产物文件名等于包名，哈希为 CRC32 小写八位十六进制。
-            string filePath = System.IO.Path.Combine(outputDirectory, bundleName);
-            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(bundleName + "|" + string.Join(",", assetPaths));
-            System.IO.File.WriteAllBytes(filePath, bytes);
-            string hash = CRC32.Compute(bytes).ToString("x8");
-            return new BundleArtifact(bundleName, filePath, hash, bytes.LongLength);
+            var artifacts = new List<BundleArtifact>(bundles.Count);
+            for (int i = 0; i < bundles.Count; i++)
+            {
+                CollectedBundle bundle = bundles[i];
+                WriteCount++;
+                // 与真实写出路径一致：产物文件名等于包名，哈希为 CRC32 小写八位十六进制。
+                string filePath = System.IO.Path.Combine(outputDirectory, bundle.BundleName);
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(
+                    bundle.BundleName + "|" + string.Join(",", bundle.AssetPaths));
+                System.IO.File.WriteAllBytes(filePath, bytes);
+                artifacts.Add(new BundleArtifact(
+                    bundle.BundleName, filePath, CRC32.Compute(bytes).ToString("x8"), bytes.LongLength));
+            }
+
+            return artifacts;
         }
     }
 }

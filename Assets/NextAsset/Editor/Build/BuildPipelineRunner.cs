@@ -35,10 +35,10 @@ namespace NextAsset.Editor.Build
         public List<BundleArtifact> Bundles { get; } = new List<BundleArtifact>();
     }
 
-    /// <summary>包体写出抽象：真实构建用可脚本化构建管线，测试用确定性桩。</summary>
+    /// <summary>包体写出抽象：一次调用写出整批包，真实构建用可脚本化构建管线，测试用确定性桩。</summary>
     public interface IBundlePayloadWriter
     {
-        BundleArtifact Write(string bundleName, IReadOnlyList<string> assetPaths, string outputDirectory);
+        IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory);
     }
 
     /// <summary>构建管线执行：按收集结果的包划分逐个写出包体，任一步失败即整体失败。</summary>
@@ -73,13 +73,45 @@ namespace NextAsset.Editor.Build
 
             try
             {
+                IReadOnlyList<BundleArtifact> artifacts = writer.WriteAll(collect.Bundles, outputDirectory);
+                if (artifacts == null)
+                {
+                    output.ErrorMessage = "包体写出未返回产物";
+                    return output;
+                }
+
+                // 产物与包必须一一对应：名字对不上时清单里的哈希会指错包，必须在写清单前失败。
+                if (artifacts.Count != collect.Bundles.Count)
+                {
+                    output.ErrorMessage = "包体产物数量与包数量不一致: "
+                        + artifacts.Count + " / " + collect.Bundles.Count;
+                    return output;
+                }
+
+                var artifactByName = new Dictionary<string, BundleArtifact>(StringComparer.Ordinal);
+                for (int i = 0; i < artifacts.Count; i++)
+                {
+                    BundleArtifact artifact = artifacts[i];
+                    if (artifact == null)
+                    {
+                        output.ErrorMessage = "包体写出返回了空产物";
+                        return output;
+                    }
+
+                    if (artifactByName.ContainsKey(artifact.BundleName))
+                    {
+                        output.ErrorMessage = "包体写出返回了重复包名: " + artifact.BundleName;
+                        return output;
+                    }
+
+                    artifactByName[artifact.BundleName] = artifact;
+                }
+
                 for (int i = 0; i < collect.Bundles.Count; i++)
                 {
                     CollectedBundle bundle = collect.Bundles[i];
-                    BundleArtifact artifact = writer.Write(bundle.BundleName, bundle.AssetPaths, outputDirectory);
-                    if (artifact == null)
+                    if (!artifactByName.TryGetValue(bundle.BundleName, out BundleArtifact artifact))
                     {
-                        output.Bundles.Clear();
                         output.ErrorMessage = "包体写出未返回产物: " + bundle.BundleName;
                         return output;
                     }
