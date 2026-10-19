@@ -1,0 +1,477 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NextAsset.Editor.Build;
+using NextAsset.Editor.Collector;
+using NextAsset.EditorBridge;
+using NextAsset.Manifest;
+using NextAsset.Utility;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace NextAsset.BuildToolchain.Tests
+{
+    [TestFixture]
+    public sealed class BuildPipelineTests
+    {
+        private static CollectorConfig NewConfig(params CollectGroup[] groups)
+        {
+            CollectorConfig config = ScriptableObject.CreateInstance<CollectorConfig>();
+            for (int i = 0; i < groups.Length; i++)
+            {
+                config.AddGroup(groups[i]);
+            }
+
+            return config;
+        }
+
+        private static CollectGroup Group(string name, string collectPath, EBundlePackStrategy strategy = EBundlePackStrategy.PerAsset)
+        {
+            return new CollectGroup
+            {
+                Name = name,
+                CollectPath = collectPath,
+                PackStrategy = strategy,
+                Tags = new[] { "base" },
+            };
+        }
+
+        private static CollectorContext Context(ICollectorAssetSource source)
+        {
+            return new CollectorContext { Source = source };
+        }
+
+        private static string NewTempDir()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "NextAssetTests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+
+        private static BuildParameters Parameters(
+            CollectorConfig config,
+            ICollectorAssetSource source,
+            string outputDirectory,
+            string cacheDirectory = null,
+            string packageName = "core")
+        {
+            return new BuildParameters
+            {
+                Config = config,
+                Context = Context(source),
+                PackageName = packageName,
+                PackageVersion = "1.0.0",
+                OutputDirectory = outputDirectory,
+                BuildTarget = BuildTarget.StandaloneOSX,
+                Compression = EBundleCompression.LZ4,
+                CleanOutput = true,
+                CopyToStreamingAssets = false,
+                SimulateCacheDirectory = cacheDirectory ?? Path.Combine(NewTempDir(), "simulate"),
+            };
+        }
+
+        // 未知管线必须判失败，而不是静默回落到默认管线。
+        [Test]
+        public void BuildRunner_RejectsUnknownPipeline()
+        {
+            var source = new TestAssetSource().Add("Assets/A/a.png");
+            BuildParameters parameters = Parameters(NewConfig(Group("a", "Assets/A")), source, NewTempDir());
+
+            BuildResult result = BuildRunner.Run(parameters, "NoSuchPipeline");
+
+            Assert.IsFalse(result.Success);
+            StringAssert.Contains("NoSuchPipeline", result.ErrorMessage);
+        }
+
+        // 批式契约：一次构建只调用一次写入口，桩也按整批返回。
+        [Test]
+        public void BuildPipelineRunner_WritesWholeBatchInOneCall()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png")
+                .Add("Assets/A/b.png");
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("a", "Assets/A")), Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+
+            var writer = new StubBundleWriter();
+            BuildOutput build = new BuildPipelineRunner().Run(collect, NewTempDir(), writer);
+
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+            Assert.AreEqual(1, writer.CallCount, "整批打包只允许一次写入口调用");
+            Assert.AreEqual(2, writer.WriteCount);
+            Assert.AreEqual(2, build.Bundles.Count);
+        }
+
+        // 产物与包必须一一对应：数量不符时在写清单前失败。
+        [Test]
+        public void BuildPipelineRunner_RejectsArtifactCountMismatch()
+        {
+            var source = new TestAssetSource().Add("Assets/A/a.png");
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("a", "Assets/A")), Context(source));
+
+            BuildOutput build = new BuildPipelineRunner().Run(collect, NewTempDir(), new ShortBundleWriter());
+
+            Assert.IsFalse(build.Success);
+            StringAssert.Contains("数量", build.ErrorMessage);
+        }
+
+        // 编辑器模拟清单必须保留场景工程路径，其余资源用包内文件名；真机清单两者都用文件名。
+        [Test]
+        public void EditorSimulationManifest_KeepsSceneProjectPath()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/Scenes/main.unity")
+                .Add("Assets/UI/button.png");
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("all", "Assets/Scenes", EBundlePackStrategy.WholeFolder),
+                    Group("ui", "Assets/UI", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+
+            PackageManifest simulate = ManifestWriter.BuildEditorSimulationManifest(collect, "core", "1.0.0");
+            Assert.IsTrue(simulate.TryGetAsset("assets/scenes/main", out AssetEntry scene));
+            Assert.AreEqual("Assets/Scenes/main.unity", scene.AssetName, "场景加载名必须是工程路径");
+            Assert.IsTrue(simulate.TryGetAsset("assets/ui/button", out AssetEntry button));
+            Assert.AreEqual("button.png", button.AssetName);
+
+            BuildOutput build = new BuildPipelineRunner().Run(collect, NewTempDir(), new StubBundleWriter());
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+            PackageManifest runtime = ManifestWriter.BuildManifest(collect, build, "core", "1.0.0");
+            Assert.IsTrue(runtime.TryGetAsset("assets/scenes/main", out AssetEntry runtimeScene));
+            Assert.AreEqual("main.unity", runtimeScene.AssetName, "真机清单不得携带工程路径");
+        }
+
+        // 模拟管线：写出时间戳缓存，第二次构建命中缓存，且模拟清单给出完整寻址键→工程路径映射。
+        [Test]
+        public void EditorSimulatePipeline_WritesCacheAndAddressMap()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png", 10L, "Assets/Shared/s.mat")
+                .Add("Assets/Scenes/main.unity", 10L)
+                .Add("Assets/Shared/s.mat", 20L);
+            string cacheDirectory = Path.Combine(NewTempDir(), "simulate");
+            BuildParameters parameters = Parameters(
+                NewConfig(
+                    Group("a", "Assets/A", EBundlePackStrategy.WholeFolder),
+                    Group("scene", "Assets/Scenes", EBundlePackStrategy.WholeFolder)),
+                source,
+                string.Empty,
+                cacheDirectory);
+
+            BuildResult result = BuildRunner.Run(parameters, BuildPipelineCatalog.EditorSimulateName);
+
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+            Assert.IsNotNull(result.Manifest);
+            Assert.IsNotNull(result.SimulateManifest);
+            string cacheFile = Path.Combine(cacheDirectory, SimulateManifestCacheFormat.GetFileName("core"));
+            Assert.IsTrue(File.Exists(cacheFile), cacheFile);
+
+            foreach (KeyValuePair<string, string> pair in result.Collect.AddressByPath)
+            {
+                Assert.IsTrue(
+                    result.SimulateManifest.ProjectPathsByAddress.TryGetValue(pair.Value, out string projectPath),
+                    "模拟清单缺少寻址键: " + pair.Value);
+                Assert.AreEqual(pair.Key, projectPath);
+            }
+
+            BuildResult second = BuildRunner.Run(parameters, BuildPipelineCatalog.EditorSimulateName);
+            Assert.IsTrue(second.Success, second.ErrorMessage);
+            StringAssert.Contains("命中缓存", second.Stages[1].Note);
+        }
+
+        // 收集失败时必须保留上一次构建输出：清空发生在收集成功之后。
+        [Test]
+        public void AssetBundlePipeline_CollectFailure_KeepsPreviousOutput()
+        {
+            string outputDirectory = NewTempDir();
+            string sentinel = Path.Combine(outputDirectory, "previous.build");
+            File.WriteAllText(sentinel, "keep");
+
+            var source = new TestAssetSource().Add("Assets/Other/x.png");
+            BuildParameters parameters = Parameters(NewConfig(Group("empty", "Assets/Missing")), source, outputDirectory);
+
+            BuildResult result = BuildRunner.Run(parameters, BuildPipelineCatalog.AssetBundleName);
+
+            Assert.IsFalse(result.Success);
+            Assert.IsTrue(File.Exists(sentinel), "收集失败时不得清空上一次构建输出");
+        }
+
+        // 报告：字段、包/资源条目与冗余条目可从 JSON 回读，资源工程路径只出现在报告里。
+        [Test]
+        public void BuildReport_RoundTrips()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png", 10L, "Assets/Shared/s.mat")
+                .Add("Assets/B/b.png", 20L, "Assets/Shared/s.mat")
+                .Add("Assets/Shared/s.mat", 30L);
+            CollectorConfig config = NewConfig(
+                Group("a", "Assets/A", EBundlePackStrategy.WholeFolder),
+                Group("b", "Assets/B", EBundlePackStrategy.WholeFolder));
+            CollectResult collect = CollectorRunner.Run(config, Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+
+            string outputDirectory = NewTempDir();
+            BuildOutput build = new BuildPipelineRunner().Run(collect, outputDirectory, new StubBundleWriter());
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+
+            BuildParameters parameters = Parameters(config, source, outputDirectory);
+            var result = new BuildResult { Collect = collect, OutputDirectory = outputDirectory };
+            result.Bundles.AddRange(build.Bundles);
+            result.AddStage("收集", null, "测试");
+
+            BuildReport report = BuildReport.Create(parameters, BuildPipelineCatalog.AssetBundleName, result);
+            string path = Path.Combine(outputDirectory, BuildRunner.ReportFileName);
+            BuildReport.Write(path, report);
+
+            Assert.IsTrue(BuildReport.TryRead(path, out BuildReport loaded, out string error), error);
+            Assert.AreEqual(report.BundleCount, loaded.BundleCount);
+            Assert.AreEqual(report.AssetCount, loaded.AssetCount);
+            Assert.AreEqual(report.TotalBundleBytes, loaded.TotalBundleBytes);
+            CollectionAssert.AreEquivalent(
+                new[] { "Assets/A/a.png", "Assets/B/b.png", "Assets/Shared/s.mat" },
+                loaded.Assets.ConvertAll(asset => asset.ProjectPath).ToArray());
+            StringAssert.Contains("Assets/Shared/s.mat", File.ReadAllText(path));
+            Assert.IsNotEmpty(loaded.Redundancies, "共享依赖必须进入冗余条目");
+        }
+
+        // 清理安全边界：工程根、Assets 与受保护目录一律拒绝，构建目录与内置包目录允许。
+        [Test]
+        public void BuildPaths_RejectsProtectedDirectories()
+        {
+            string root = BuildPaths.ProjectRoot;
+
+            Assert.IsFalse(BuildPaths.IsSafeToClean(root));
+            Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(root, "Assets")));
+            Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(root, "Library")));
+            Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(root, "Assets", "StreamingAssets", "NextAsset")));
+            Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(Path.GetTempPath(), "nextasset-outside")));
+            Assert.IsTrue(BuildPaths.IsSafeToClean(Path.Combine(root, "Bundles", "iOS", "core")));
+            Assert.IsTrue(BuildPaths.IsSafeToClean(Path.Combine(root, "Assets", "StreamingAssets", "NextAsset", "core")));
+        }
+
+        // 清理入口：删除输出、内置目录与模拟缓存，返回被删除的工程相对路径。
+        [Test]
+        public void Clean_RemovesOutputAndSimulateCache()
+        {
+            string packageName = "nextasset-clean-" + Guid.NewGuid().ToString("N");
+            string outputDirectory = Path.Combine(BuildPaths.ProjectRoot, "Bundles", "Test", packageName);
+            Directory.CreateDirectory(outputDirectory);
+            File.WriteAllText(Path.Combine(outputDirectory, "bundle"), "x");
+
+            string cacheDirectory = NewTempDir();
+            string cacheFile = Path.Combine(cacheDirectory, SimulateManifestCacheFormat.GetFileName(packageName));
+            File.WriteAllText(cacheFile, "x");
+
+            BuildParameters parameters = Parameters(
+                NewConfig(Group("a", "Assets/A", EBundlePackStrategy.WholeFolder)),
+                new TestAssetSource().Add("Assets/A/a.png"),
+                outputDirectory,
+                cacheDirectory,
+                packageName);
+
+            List<string> removed = BuildRunner.Clean(parameters);
+
+            Assert.IsFalse(Directory.Exists(outputDirectory));
+            Assert.IsFalse(File.Exists(cacheFile));
+            CollectionAssert.Contains(removed, "Bundles/Test/" + packageName);
+        }
+
+        // 显式映射文件：读取路径=寻址键；缺失返回 null；内容非法直接报错，避免静默半份映射。
+        [Test]
+        public void MappingFile_ReadsAndRejectsMalformedContent()
+        {
+            string directory = NewTempDir();
+            string filePath = Path.Combine(directory, "address-map.txt");
+            File.WriteAllText(
+                filePath,
+                "# comment\nAssets/A/a.png=ui/a\n\nAssets/B/b.png = ui/b\n");
+
+            IReadOnlyDictionary<string, string> map = CollectorMappingFile.Load(directory, filePath);
+            Assert.AreEqual(2, map.Count);
+            Assert.AreEqual("ui/a", map["Assets/A/a.png"]);
+            Assert.AreEqual("ui/b", map["Assets/B/b.png"]);
+            Assert.IsNull(CollectorMappingFile.Load(directory, Path.Combine(directory, "missing.txt")));
+
+            File.WriteAllText(filePath, "broken-line");
+            Assert.Throws<InvalidDataException>(() => CollectorMappingFile.Load(directory, filePath));
+        }
+
+        // 回归：脚本与程序集不是可打包资源，依赖闭包里出现 .cs 会让整批 AssetBundle 构建被拒绝。
+        [Test]
+        public void AssetDatabaseSource_ExcludesScriptsFromClosure()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Samples" });
+            if (guids.Length == 0)
+            {
+                Assert.Ignore("工程内没有样例预制体，跳过脚本依赖回归");
+            }
+
+            string prefabPath = AssetDatabase.GUIDToAssetPath(guids[0]);
+            var source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot);
+            IReadOnlyList<string> dependencies = source.GetDependencies(prefabPath);
+
+            Assert.IsNotEmpty(dependencies, "预制体应当有可打包依赖: " + prefabPath);
+            for (int i = 0; i < dependencies.Count; i++)
+            {
+                Assert.IsFalse(
+                    dependencies[i].EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
+                    "脚本不得进入依赖闭包: " + dependencies[i]);
+                Assert.IsTrue(CollectorAssetFilter.IsPackableAsset(dependencies[i]), dependencies[i]);
+            }
+
+            DependencyClosure closure = DependencyCollector.Expand(source, new[] { prefabPath });
+            Assert.IsTrue(closure.Success, string.Join(",", closure.Cycle));
+            Assert.IsNotEmpty(closure.Assets);
+            for (int i = 0; i < closure.Assets.Count; i++)
+            {
+                Assert.IsFalse(
+                    closure.Assets[i].EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
+                    "脚本不得进入收集闭包: " + closure.Assets[i]);
+            }
+        }
+
+        // 场景与普通资源不能混在一个包里：混合时场景被拆到「<包名>_scenes」，其余资源保留原名。
+        [Test]
+        public void MixedSceneAndAssets_AreSplitIntoSeparateBundles()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/Scenes/main.unity", 10L, "Assets/Scenes/ref.mat")
+                .Add("Assets/Scenes/ref.mat", 10L);
+
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("scene", "Assets/Scenes", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+            Assert.AreEqual(2, collect.Bundles.Count);
+
+            CollectedBundle assets = null;
+            CollectedBundle scenes = null;
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                if (collect.Bundles[i].BundleName == "scene")
+                {
+                    assets = collect.Bundles[i];
+                }
+                else if (collect.Bundles[i].BundleName == "scene_scenes")
+                {
+                    scenes = collect.Bundles[i];
+                }
+            }
+
+            Assert.IsNotNull(assets, "普通资源保留原包名");
+            Assert.IsNotNull(scenes, "场景进入独立包");
+            CollectionAssert.AreEqual(new[] { "Assets/Scenes/ref.mat" }, assets.AssetPaths);
+            CollectionAssert.AreEqual(new[] { "Assets/Scenes/main.unity" }, scenes.AssetPaths);
+        }
+
+        // 纯场景组不受拆分影响。
+        [Test]
+        public void SceneOnlyGroup_KeepsOriginalBundleName()
+        {
+            var source = new TestAssetSource().Add("Assets/Scenes/main.unity");
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("scene", "Assets/Scenes", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+            Assert.AreEqual(1, collect.Bundles.Count);
+            Assert.AreEqual("scene", collect.Bundles[0].BundleName);
+        }
+
+        // 共享资源必须只归属一个包，被依赖方通过依赖包下标解析——否则 Unity 拒绝整批构建。
+        [Test]
+        public void SharedAsset_IsOwnedByOneBundleAndReferencedByDependencyIndex()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png", 10L, "Assets/Shared/s.mat")
+                .Add("Assets/B/b.png", 10L, "Assets/Shared/s.mat")
+                .Add("Assets/Shared/s.mat", 20L);
+
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(
+                    Group("a", "Assets/A", EBundlePackStrategy.WholeFolder),
+                    Group("b", "Assets/B", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+            CollectionAssert.Contains(collect.SharedAssets, "Assets/Shared/s.mat");
+
+            int owners = 0;
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                if (collect.Bundles[i].AssetPaths.Contains("Assets/Shared/s.mat"))
+                {
+                    owners++;
+                }
+            }
+
+            Assert.AreEqual(1, owners, "同一资源只能出现在一个包里");
+
+            BuildOutput build = new BuildPipelineRunner().Run(collect, NewTempDir(), new StubBundleWriter());
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+            PackageManifest manifest = ManifestWriter.BuildManifest(collect, build, "core", "1.0.0");
+
+            Assert.IsTrue(manifest.TryGetAsset("assets/b/b", out AssetEntry b));
+            Assert.IsTrue(manifest.TryGetAsset("assets/shared/s.mat", out AssetEntry shared));
+            Assert.AreNotEqual(b.BundleIndex, shared.BundleIndex, "共享资源只归属先序包，另一个包通过依赖下标引用它");
+            CollectionAssert.Contains(b.DependencyBundleIndices, shared.BundleIndex);
+            Assert.AreEqual(
+                -1,
+                Array.IndexOf(b.DependencyBundleIndices, b.BundleIndex),
+                "依赖下标不得包含自身所在包");
+
+            Assert.IsTrue(manifest.TryGetAsset("assets/a/a", out AssetEntry a));
+            Assert.AreEqual(
+                -1,
+                Array.IndexOf(a.DependencyBundleIndices, a.BundleIndex),
+                "同包依赖不得登记成跨包依赖");
+        }
+
+        // 依赖闭包清空后不再留下空包：空包会产出零长度包体。
+        [Test]
+        public void BundlesEmptiedByConsolidation_AreRemoved()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/shared.mat", 10L)
+                .Add("Assets/B/a.png", 10L, "Assets/A/shared.mat");
+
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(
+                    // 每资源一包：B 组的闭包含 A 组根资源，A 组自己的包不会被清空；这里验证不会出现重复归属。
+                    Group("a", "Assets/A", EBundlePackStrategy.WholeFolder),
+                    Group("b", "Assets/B", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                Assert.IsNotEmpty(collect.Bundles[i].AssetPaths, "不得保留空包: " + collect.Bundles[i].BundleName);
+            }
+        }
+
+        // 扩展名判定：脚本、程序集、着色器片段、无扩展名与隐藏文件都不是可打包资源。
+        [Test]
+        public void CollectorAssetFilter_RejectsNonPackableExtensions()
+        {
+            Assert.IsTrue(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.cs"));
+            Assert.IsTrue(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.dll"));
+            Assert.IsTrue(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.cginc"));
+            Assert.IsTrue(CollectorAssetFilter.IsIgnoredExtension("Assets/A/README"));
+            Assert.IsTrue(CollectorAssetFilter.IsIgnoredExtension("Assets/A/.hidden"));
+            Assert.IsFalse(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.prefab"));
+            Assert.IsFalse(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.png"));
+            Assert.IsFalse(CollectorAssetFilter.IsPackableAsset("Assets/A/Foo.cs"));
+            Assert.IsFalse(CollectorAssetFilter.IsPackableAsset("Library/Foo.png"));
+        }
+
+        private sealed class ShortBundleWriter : IBundlePayloadWriter
+        {
+            public IReadOnlyList<BundleArtifact> WriteAll(
+                IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
+            {
+                return Array.Empty<BundleArtifact>();
+            }
+        }
+    }
+}
