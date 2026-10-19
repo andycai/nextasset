@@ -1,0 +1,23 @@
+{
+    "name": "SpaceShooter.Editor",
+    "rootNamespace": "SpaceShooter.Editor",
+    "references": [
+        "SpaceShooter.Runtime",
+        "NextAsset.Runtime",
+        "NextAsset.Editor",
+        "UniFramework.Event",
+        "UniFramework.Machine",
+        "UniFramework.Utility"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

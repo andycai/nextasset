@@ -1,0 +1,26 @@
+{
+    "name": "SpaceShooter.PlayMode.Tests",
+    "rootNamespace": "SpaceShooter.Tests",
+    "references": [
+        "SpaceShooter.Runtime",
+        "NextAsset.Runtime",
+        "NextAsset.Editor",
+        "UnityEngine.TestRunner",
+        "UniFramework.Event",
+        "UniFramework.Machine",
+        "UniFramework.Utility"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
