@@ -14,12 +14,13 @@ namespace NextAsset.Editor.Collector
         MergeByTopLevelFolder = 2,
     }
 
-    /// <summary>寻址规则：去扩展名相对路径、前缀重写、显式映射。</summary>
+    /// <summary>寻址规则：去扩展名相对路径、前缀重写、显式映射、按文件名。</summary>
     public enum EAddressRule
     {
         PathWithoutExtension = 0,
         PrefixRewrite = 1,
         ExplicitMapping = 2,
+        AddressByFileName = 3,
     }
 
     /// <summary>规则求值入口：通配匹配、收集根目录推导与寻址规则构造。</summary>
@@ -109,6 +110,10 @@ namespace NextAsset.Editor.Collector
                         rules.AddFolderRule(root, group.AddressPrefix ?? string.Empty);
                     }
 
+                    return rules;
+
+                case EAddressRule.AddressByFileName:
+                    rules.SetFileNameAddressing();
                     return rules;
 
                 case EAddressRule.ExplicitMapping:

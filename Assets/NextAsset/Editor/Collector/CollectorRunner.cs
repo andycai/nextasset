@@ -36,6 +36,7 @@ namespace NextAsset.Editor.Collector
             }
 
             var pathToAddress = new Dictionary<string, string>(StringComparer.Ordinal);
+            var rootAddressed = new HashSet<string>(StringComparer.Ordinal);
             var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal);
             var tagsByPath = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var assetOrder = new List<string>();
@@ -94,26 +95,42 @@ namespace NextAsset.Editor.Collector
                     return Fail(result, failure, ruleError);
                 }
 
+                // 只有收集根（本组直接收集到的资源）套用组寻址规则；依赖闭包内的资源改用去扩展名路径寻址，
+                // 保证寻址键唯一：美术与配置依赖常出现同名不同扩展名的资源（如 .mat 与 .tif）。
+                var rootSet = new HashSet<string>(kept, StringComparer.Ordinal);
                 var closureAssets = new List<string>(closure.Assets);
                 closureAssets.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < closureAssets.Count; i++)
                 {
                     string path = closureAssets[i];
-                    string address = rules.Evaluate(path).ToLowerInvariant();
+                    bool isRoot = rootSet.Contains(path);
+                    string address = (isRoot ? rules.Evaluate(path) : AddressRules.FullPathAddress(path)).ToLowerInvariant();
                     if (pathToAddress.TryGetValue(path, out string existing))
                     {
-                        if (!string.Equals(existing, address, StringComparison.Ordinal))
+                        bool existingIsRoot = rootAddressed.Contains(path);
+                        if (existingIsRoot && isRoot && !string.Equals(existing, address, StringComparison.Ordinal))
                         {
                             return Fail(
                                 result,
                                 ECollectFailure.AddressConflict,
                                 "资源 " + path + " 同时映射到 " + existing + " 与 " + address);
                         }
+
+                        // 收集根可覆盖此前作为依赖写入的路径寻址；依赖不得覆盖收集根的寻址。
+                        if (isRoot && !existingIsRoot)
+                        {
+                            pathToAddress[path] = address;
+                            rootAddressed.Add(path);
+                        }
+
+                        continue;
                     }
-                    else
+
+                    pathToAddress[path] = address;
+                    assetOrder.Add(path);
+                    if (isRoot)
                     {
-                        pathToAddress[path] = address;
-                        assetOrder.Add(path);
+                        rootAddressed.Add(path);
                     }
 
                     if (!tagsByPath.TryGetValue(path, out List<string> tags))

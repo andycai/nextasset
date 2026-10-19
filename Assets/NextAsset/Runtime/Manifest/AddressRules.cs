@@ -9,6 +9,13 @@ namespace NextAsset.Manifest
     {
         private readonly Dictionary<string, string> m_ExplicitMappings = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly List<FolderPrefixRule> m_FolderRules = new List<FolderPrefixRule>();
+        private bool m_FileNameAddressing;
+
+        /// <summary>启用按文件名寻址：取资源路径的最后一段并去除扩展名，早于去扩展名相对路径生效。</summary>
+        public void SetFileNameAddressing()
+        {
+            m_FileNameAddressing = true;
+        }
 
         /// <summary>注册显式映射；同一路径重复注册以后者为准。</summary>
         public void AddExplicitMapping(string assetPath, string address)
@@ -39,6 +46,20 @@ namespace NextAsset.Manifest
             m_FolderRules.Add(new FolderPrefixRule(source, target));
         }
 
+        /// <summary>
+        /// 完整工程路径寻址（保留扩展名）；收集闭包内没有独立寻址规则的资源使用该口径。
+        /// 保留扩展名是必需的：同目录同名不同扩展名的资源（.mat 与 .tif）去扩展名后会得到同一个键。
+        /// </summary>
+        public static string FullPathAddress(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath))
+            {
+                throw new ArgumentException("资源路径不得为空", nameof(assetPath));
+            }
+
+            return PathUtility.Normalize(assetPath).ToLowerInvariant();
+        }
+
         /// <summary>求值顺序为显式映射、文件夹前缀重写、去扩展名相对路径，结果统一小写。</summary>
         public string Evaluate(string assetPath)
         {
@@ -64,6 +85,13 @@ namespace NextAsset.Manifest
                     bestPrefixLength = rule.SourceFolder.Length;
                     rewritten = candidate;
                 }
+            }
+
+            if (m_FileNameAddressing)
+            {
+                string source = rewritten ?? normalized;
+                int lastSlash = source.LastIndexOf('/');
+                return RemoveExtension(lastSlash >= 0 ? source.Substring(lastSlash + 1) : source).ToLowerInvariant();
             }
 
             return rewritten != null
