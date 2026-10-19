@@ -6,7 +6,11 @@ using UnityEditor;
 
 namespace NextAsset.Editor.Collector
 {
-    /// <summary>基于 AssetDatabase 的收集资源来源：工程内实际资源与依赖。</summary>
+    /// <summary>
+    /// 基于 AssetDatabase 的收集资源来源：工程内实际资源与依赖。
+    /// 枚举与依赖都先过 <see cref="CollectorAssetFilter"/>：脚本、程序集与文件夹不是可打包资源，
+    /// 漏掉这层过滤会让整批 AssetBundle 构建被 Unity 拒绝。
+    /// </summary>
     public sealed class AssetDatabaseCollectorSource : ICollectorAssetSource
     {
         private readonly string m_ProjectRoot;
@@ -29,7 +33,7 @@ namespace NextAsset.Editor.Collector
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                if (string.IsNullOrEmpty(path) || AssetDatabase.IsValidFolder(path))
+                if (string.IsNullOrEmpty(path) || !CollectorAssetFilter.IsPackableAsset(path))
                 {
                     continue;
                 }
@@ -57,7 +61,8 @@ namespace NextAsset.Editor.Collector
             {
                 string dependency = PathUtility.Normalize(dependencies[i]);
                 if (!string.IsNullOrEmpty(dependency)
-                    && !string.Equals(dependency, assetPath, StringComparison.Ordinal))
+                    && !string.Equals(dependency, assetPath, StringComparison.Ordinal)
+                    && CollectorAssetFilter.IsPackableAsset(dependency))
                 {
                     result.Add(dependency);
                 }

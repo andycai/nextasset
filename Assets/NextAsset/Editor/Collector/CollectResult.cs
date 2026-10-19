@@ -49,6 +49,9 @@ namespace NextAsset.Editor.Collector
 
         public List<string> ConflictingAddresses { get; } = new List<string>();
 
+        /// <summary>被多个包共同依赖、最终只保留在其中一个包内的资源（Unity 不允许同一资源进两个包）。</summary>
+        public List<string> SharedAssets { get; } = new List<string>();
+
         public List<CollectedBundle> Bundles { get; } = new List<CollectedBundle>();
 
         public Dictionary<string, string> AddressByPath { get; } = new Dictionary<string, string>(StringComparer.Ordinal);

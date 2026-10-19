@@ -234,6 +234,8 @@ namespace NextAsset.Editor.Collector
                 }
             }
 
+            ConsolidateSharedAssets(result);
+
             List<AddressConflict> conflicts = AddressConflictChecker.FindConflicts(pathToAddress);
             if (conflicts.Count > 0)
             {
@@ -266,6 +268,60 @@ namespace NextAsset.Editor.Collector
 
             result.Success = true;
             return result;
+        }
+
+        /// <summary>
+        /// 同一资源只允许出现在一个包里：两个收集组的依赖闭包重叠时，共享资源会被同时写进两个包，
+        /// Unity 会以「assigned to more than one AssetBundle」拒绝整批构建。
+        /// 这里按包名序保留第一个包、从其余包移除；被依赖方通过清单里的依赖包下标继续解析到它。
+        /// </summary>
+        private static void ConsolidateSharedAssets(CollectResult result)
+        {
+            var owners = new Dictionary<string, List<CollectedBundle>>(StringComparer.Ordinal);
+            for (int i = 0; i < result.Bundles.Count; i++)
+            {
+                CollectedBundle bundle = result.Bundles[i];
+                for (int a = 0; a < bundle.AssetPaths.Count; a++)
+                {
+                    string path = bundle.AssetPaths[a];
+                    if (!owners.TryGetValue(path, out List<CollectedBundle> list))
+                    {
+                        list = new List<CollectedBundle>();
+                        owners[path] = list;
+                    }
+
+                    list.Add(bundle);
+                }
+            }
+
+            var shared = new List<string>();
+            foreach (KeyValuePair<string, List<CollectedBundle>> pair in owners)
+            {
+                if (pair.Value.Count < 2)
+                {
+                    continue;
+                }
+
+                pair.Value.Sort((left, right) => string.CompareOrdinal(left.BundleName, right.BundleName));
+                for (int i = 1; i < pair.Value.Count; i++)
+                {
+                    pair.Value[i].AssetPaths.Remove(pair.Key);
+                }
+
+                shared.Add(pair.Key);
+            }
+
+            shared.Sort(StringComparer.Ordinal);
+            result.SharedAssets.AddRange(shared);
+
+            // 被清空的包不再写出：空包既没有资源也没有意义，留着会让构建产出零长度包体。
+            for (int i = result.Bundles.Count - 1; i >= 0; i--)
+            {
+                if (result.Bundles[i].AssetPaths.Count == 0)
+                {
+                    result.Bundles.RemoveAt(i);
+                }
+            }
         }
 
         private static bool ListEquals(List<string> left, List<string> right)
