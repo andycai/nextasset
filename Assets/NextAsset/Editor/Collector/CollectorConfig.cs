@@ -60,5 +60,31 @@ namespace NextAsset.Editor.Collector
 
             m_Groups.Add(group);
         }
+
+        /// <summary>删除指定下标的收集组；下标越界时返回假。</summary>
+        public bool RemoveGroupAt(int index)
+        {
+            if (index < 0 || index >= m_Groups.Count)
+            {
+                return false;
+            }
+
+            m_Groups.RemoveAt(index);
+            return true;
+        }
+
+        /// <summary>把收集组从 from 移到 to；任一越界或相同位置时返回假。</summary>
+        public bool MoveGroup(int from, int to)
+        {
+            if (from < 0 || from >= m_Groups.Count || to < 0 || to >= m_Groups.Count || from == to)
+            {
+                return false;
+            }
+
+            CollectGroup group = m_Groups[from];
+            m_Groups.RemoveAt(from);
+            m_Groups.Insert(to, group);
+            return true;
+        }
     }
 }

@@ -1,0 +1,316 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NextAsset.Editor.Build;
+using UnityEditor;
+using UnityEngine;
+
+namespace NextAsset.Editor
+{
+    /// <summary>
+    /// 构建报告窗口：载入 build-report.json，按概览、资源包、资源、冗余四个视图展示构建结论。
+    /// 报告只读，不修改工程；资源列表最多显示 500 行，避免超大工程卡住 IMGUI。
+    /// </summary>
+    public sealed class ReporterWindow : EditorWindow
+    {
+        [MenuItem("NextAsset/Reporter Window", false, 101)]
+        public static void Open()
+        {
+            var window = GetWindow<ReporterWindow>("NextAsset Reporter");
+            window.minSize = new Vector2(680, 480);
+        }
+
+        /// <summary>打开报告窗口并载入指定报告；载入失败时保留窗口并给出告警。</summary>
+        public static void OpenWith(string reportPath)
+        {
+            var window = GetWindow<ReporterWindow>("NextAsset Reporter");
+            window.LoadReport(reportPath);
+            window.Repaint();
+        }
+
+        private const int MaxAssetRows = 500;
+        private static readonly string[] s_Views = { "概览", "资源包", "资源", "冗余" };
+
+        private BuildReport m_Report;
+        private string m_ReportPath = string.Empty;
+        private string m_Search = string.Empty;
+        private int m_View;
+        private Vector2 m_Scroll;
+
+        private void OnEnable()
+        {
+            if (m_Report == null)
+            {
+                LoadLatest();
+            }
+        }
+
+        private void OnGUI()
+        {
+            DrawToolbar();
+            if (m_Report == null)
+            {
+                EditorGUILayout.HelpBox(
+                    "尚未载入构建报告。先执行一次构建，或导入输出目录下的 " + BuildRunner.ReportFileName + "。",
+                    MessageType.Info);
+                return;
+            }
+
+            m_Scroll = EditorGUILayout.BeginScrollView(m_Scroll);
+            switch (m_View)
+            {
+                case 1:
+                    DrawBundles();
+                    break;
+                case 2:
+                    DrawAssets();
+                    break;
+                case 3:
+                    DrawRedundancies();
+                    break;
+                default:
+                    DrawSummary();
+                    break;
+            }
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void DrawToolbar()
+        {
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
+            {
+                if (GUILayout.Button("载入最新", EditorStyles.toolbarButton, GUILayout.Width(70f)))
+                {
+                    LoadLatest();
+                }
+
+                if (GUILayout.Button("导入…", EditorStyles.toolbarButton, GUILayout.Width(56f)))
+                {
+                    ImportReport();
+                }
+
+                m_View = GUILayout.Toolbar(m_View, s_Views, EditorStyles.toolbarButton, GUILayout.Width(260f));
+                GUILayout.FlexibleSpace();
+                m_Search = GUILayout.TextField(m_Search ?? string.Empty, EditorStyles.toolbarTextField, GUILayout.Width(180f));
+                if (GUILayout.Button("清空", EditorStyles.toolbarButton, GUILayout.Width(44f)))
+                {
+                    m_Search = string.Empty;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(m_ReportPath))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField(
+                        BuildPaths.ToProjectRelative(m_ReportPath), EditorStyles.miniLabel);
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button("打开输出目录", GUILayout.Width(96f)))
+                    {
+                        string directory = Path.GetDirectoryName(m_ReportPath);
+                        if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+                        {
+                            EditorUtility.RevealInFinder(directory);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void DrawSummary()
+        {
+            EditorGuiKit.Section("构建概要");
+            Row("包名", m_Report.PackageName);
+            Row("包版本", m_Report.PackageVersion);
+            Row("构建管线", m_Report.Pipeline);
+            Row("目标平台", m_Report.BuildTarget);
+            Row("构建时间", m_Report.BuildTimeUtc);
+            Row("构建耗时", EditorGuiKit.FormatSeconds(m_Report.BuildSeconds));
+            Row("资源总数", m_Report.AssetCount.ToString());
+            Row("包体总数", m_Report.BundleCount.ToString());
+            Row("资源源大小", EditorGuiKit.FormatBytes(m_Report.TotalAssetBytes));
+            Row("包体总大小", EditorGuiKit.FormatBytes(m_Report.TotalBundleBytes));
+            Row("关键标签", m_Report.CriticalTag);
+            Row("关键资源占比", m_Report.CriticalBudgetRatio.ToString("0.###"));
+            Row("冗余资源数", m_Report.Redundancies.Count.ToString());
+
+            if (m_Report.CriticalBudgetExceeded)
+            {
+                EditorGUILayout.HelpBox("关键资源体积占比超过配置阈值。", MessageType.Warning);
+            }
+        }
+
+        private void DrawBundles()
+        {
+            EditorGuiKit.Section("资源包（" + m_Report.Bundles.Count + "）");
+            DrawHeader(new[] { "包名", "大小", "资源数", "哈希", "标签" }, new[] { 0f, 80f, 56f, 96f, 120f });
+            int shown = 0;
+            for (int i = 0; i < m_Report.Bundles.Count; i++)
+            {
+                BuildReportBundle bundle = m_Report.Bundles[i];
+                if (!Matches(m_Search, bundle.BundleName))
+                {
+                    continue;
+                }
+
+                shown++;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.SelectableLabel(
+                        bundle.BundleName, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+                    EditorGUILayout.LabelField(EditorGuiKit.FormatBytes(bundle.Size), GUILayout.Width(80f));
+                    EditorGUILayout.LabelField(bundle.AssetCount.ToString(), GUILayout.Width(56f));
+                    EditorGUILayout.LabelField(bundle.FileHash, EditorStyles.miniLabel, GUILayout.Width(96f));
+                    EditorGUILayout.LabelField(bundle.Tags, EditorStyles.miniLabel, GUILayout.Width(120f));
+                }
+            }
+
+            if (shown == 0)
+            {
+                EditorGuiKit.Hint("没有匹配的包。");
+            }
+        }
+
+        private void DrawAssets()
+        {
+            EditorGuiKit.Section("资源（" + m_Report.Assets.Count + "）");
+            DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
+            int shown = 0;
+            for (int i = 0; i < m_Report.Assets.Count && shown < MaxAssetRows; i++)
+            {
+                BuildReportAsset asset = m_Report.Assets[i];
+                if (!Matches(m_Search, asset.Address) && !Matches(m_Search, asset.ProjectPath))
+                {
+                    continue;
+                }
+
+                shown++;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.SelectableLabel(
+                        asset.Address, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+                    EditorGUILayout.LabelField(asset.ProjectPath, EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField(asset.BundleName, EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField(EditorGuiKit.FormatBytes(asset.Size), GUILayout.Width(80f));
+                }
+            }
+
+            if (shown == 0)
+            {
+                EditorGuiKit.Hint("没有匹配的资源。");
+            }
+            else if (shown >= MaxAssetRows)
+            {
+                EditorGuiKit.Hint("只显示前 " + MaxAssetRows + " 行，请用搜索缩小范围。");
+            }
+        }
+
+        private void DrawRedundancies()
+        {
+            EditorGuiKit.Section("冗余资源（" + m_Report.Redundancies.Count + "）");
+            if (m_Report.Redundancies.Count == 0)
+            {
+                EditorGuiKit.Hint("没有被两个及以上包共同依赖的资源。");
+                return;
+            }
+
+            DrawHeader(new[] { "工程路径", "被依赖包数", "所属包" }, new[] { 0f, 90f, 0f });
+            for (int i = 0; i < m_Report.Redundancies.Count; i++)
+            {
+                BuildReportRedundancy entry = m_Report.Redundancies[i];
+                if (!Matches(m_Search, entry.ProjectPath))
+                {
+                    continue;
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.SelectableLabel(
+                        entry.ProjectPath, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+                    EditorGUILayout.LabelField(entry.DependentBundleCount.ToString(), GUILayout.Width(90f));
+                    EditorGUILayout.LabelField(entry.BundleNames, EditorStyles.miniLabel);
+                }
+            }
+        }
+
+        private static void DrawHeader(string[] columns, float[] widths)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                for (int i = 0; i < columns.Length; i++)
+                {
+                    if (widths[i] > 0f)
+                    {
+                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel, GUILayout.Width(widths[i]));
+                    }
+                    else
+                    {
+                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel);
+                    }
+                }
+            }
+        }
+
+        private static void Row(string label, string value)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField(label, GUILayout.Width(110f));
+                EditorGUILayout.SelectableLabel(
+                    value ?? string.Empty,
+                    EditorStyles.label,
+                    GUILayout.Height(EditorGUIUtility.singleLineHeight));
+            }
+        }
+
+        private static bool Matches(string search, string value)
+        {
+            return string.IsNullOrEmpty(search)
+                || (value != null && value.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private void LoadLatest()
+        {
+            BuildSettings settings = BuildSettingsUtility.Find();
+            if (settings == null)
+            {
+                m_Report = null;
+                m_ReportPath = string.Empty;
+                return;
+            }
+
+            string path = Path.Combine(settings.ResolveOutputDirectory(), BuildRunner.ReportFileName);
+            if (File.Exists(path))
+            {
+                LoadReport(path);
+            }
+            else
+            {
+                m_Report = null;
+                m_ReportPath = string.Empty;
+            }
+        }
+
+        private void LoadReport(string path)
+        {
+            if (BuildReport.TryRead(path, out BuildReport report, out string error))
+            {
+                m_Report = report;
+                m_ReportPath = path;
+                return;
+            }
+
+            Debug.LogWarning("[NextAsset] " + error);
+        }
+
+        private void ImportReport()
+        {
+            string path = EditorUtility.OpenFilePanel("导入构建报告", BuildPaths.ProjectRoot, "json");
+            if (!string.IsNullOrEmpty(path))
+            {
+                LoadReport(path);
+            }
+        }
+    }
+}
