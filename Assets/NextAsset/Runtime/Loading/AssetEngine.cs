@@ -297,6 +297,7 @@ namespace NextAsset.Loading
     public sealed class EditorAssetEngine : IAssetEngine
     {
         private static System.Collections.Generic.Dictionary<string, string> s_PathByKey;
+        private System.Collections.Generic.IReadOnlyDictionary<string, string> m_AddressPathMap;
 
         /// <summary>清空路径缓存；资源新增或改名后由调用方调用。</summary>
         public static void ResetPathCache()
@@ -304,8 +305,24 @@ namespace NextAsset.Loading
             s_PathByKey = null;
         }
 
+        /// <summary>注入寻址键到工程路径的映射；注入后优先于把寻址键本身当工程路径查找，供编辑器模拟使用自定义寻址键。</summary>
+        public void SetAddressPathMap(System.Collections.Generic.IReadOnlyDictionary<string, string> addressPathMap)
+        {
+            m_AddressPathMap = addressPathMap;
+        }
+
         public bool TryResolveLoadName(string address, string assetName, out string loadName)
         {
+            if (m_AddressPathMap != null)
+            {
+                string lookup = address ?? string.Empty;
+                if (m_AddressPathMap.TryGetValue(lookup, out loadName)
+                    || m_AddressPathMap.TryGetValue(lookup.ToLowerInvariant(), out loadName))
+                {
+                    return true;
+                }
+            }
+
             EnsurePathMap();
             string key = address ?? string.Empty;
             if (s_PathByKey.TryGetValue(key, out loadName))
