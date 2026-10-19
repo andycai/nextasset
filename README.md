@@ -9,7 +9,7 @@
 - **清单体系**：二进制序列化清单，带格式版本校验、地址规则、地址冲突检查与完整性校验；支持清单解密。
 - **下载系统**：调度器 + 统计 + 可替换后端（`UnityWebDownloadBackend` / `SimulatedDownloadBackend`），支持区间请求与断点观测。
 - **平台桥接**：微信、抖音小游戏与 WebGL 条件编译桥接，未启用平台时回落默认实现，不引用任何平台 SDK 符号。
-- **编辑器工具链**：资产收集器（规则 + 打包策略 + 依赖收集）、AssetBundle 写包、清单写入、冗余与关键预算报告、模拟清单缓存。
+- **编辑器工具链**：资产收集器（规则 + 打包策略 + 依赖收集）、AssetBundle 整批写包、清单写入、冗余与关键预算报告、模拟清单缓存；提供收集配置、构建与构建报告三个窗口，以及可批处理的构建入口。
 
 ## 目录结构
 
@@ -26,9 +26,11 @@ Assets/NextAsset/
 │   ├── EditorBridge/   # 编辑器模拟清单供给
 │   └── Utility/        # 缓冲读写、CRC32、日志、运行时设置
 ├── Editor/
-│   ├── Build/          # 打包管线：写包、清单、冗余与预算报告
-│   ├── Collector/      # 资产收集器与依赖收集
-│   └── Simulate/       # 编辑器模拟清单缓存
+│   ├── Build/          # 构建设置、构建管线（真机 / 编辑器模拟）、清单与报告、批处理入口
+│   ├── Collector/      # 资产收集器、打包策略、寻址规则与依赖收集
+│   ├── Simulate/       # 编辑器模拟清单缓存
+│   ├── UI/             # Builder / Reporter 窗口
+│   └── CollectorWindow.cs  # 收集配置窗口
 └── Tests/
     ├── EditMode/       # Foundation / Manifest / Loading / Download / FileAccess / Platforms / BuildToolchain
     └── PlayMode/       # Download / Loading
@@ -134,6 +136,32 @@ await update;
 // 校验通过后清单已落地到可写来源（UpdateManifestOperation.ManifestFilePath），
 // 再用其字节走 PackageInitializeOperation 初始化包。
 ```
+
+## 编辑器工具链
+
+菜单 `NextAsset/` 下有三个窗口：
+
+| 窗口 | 用途 |
+|---|---|
+| Collector Window | 创建/选择收集配置，增删与排序收集组，编辑打包策略、寻址规则、忽略规则与标签；执行收集预览并保存资产 |
+| Builder Window | 选择构建设置与构建管线（`AssetBundle` / `EditorSimulate`），执行构建/收集预览/清理，查看阶段耗时与产物路径 |
+| Reporter Window | 载入 `build-report.json`，按概览、资源包、资源、冗余四个视图复核构建结论 |
+
+构建设置是 `BuildSettings` 资产（`Create > NextAsset > Build Settings`），记录收集配置、包名与版本、输出目录、管线、压缩方式与首包拷贝开关。默认输出 `Bundles/<平台>/<包名>`；真机构建同时写出 `manifest.bytes`、`version.txt`、`*.hash`、冗余与关键资源体积报告以及 `build-report.json`，勾选「拷贝到内置目录」时会复制到 `Assets/StreamingAssets/NextAsset/<包名>`。
+
+批处理构建（CI 可直接调用，失败以非零退出）：
+
+```bash
+/Applications/Unity/Unity.app/Contents/MacOS/Unity \
+  -batchmode -nographics -projectPath "$(pwd)" \
+  -executeMethod NextAsset.Editor.Build.BuildCommand.BuildFromSettings \
+  -nextAssetConfig "Assets/Path/CollectorConfig.asset" \
+  -nextAssetOutput "Bundles/CI" \
+  -nextAssetPipeline AssetBundle \
+  -logFile Logs/build.log
+```
+
+可选参数：`-nextAssetConfig`、`-nextAssetOutput`、`-nextAssetPipeline`、`-nextAssetNoCopy`；省略时读取工程内的 `BuildSettings` 资产。
 
 ## 运行测试
 
