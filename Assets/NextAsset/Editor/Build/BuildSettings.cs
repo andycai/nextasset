@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using NextAsset.Editor.Collector;
+using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
 
@@ -30,9 +31,19 @@ namespace NextAsset.Editor.Build
         [SerializeField] private string m_PackageVersion = DefaultPackageVersion;
         [SerializeField] private string m_OutputDirectory = string.Empty;
         [SerializeField] private string m_PipelineName = BuildPipelineCatalog.DefaultName;
+        [SerializeField] private string m_Note = string.Empty;
         [SerializeField] private EBundleCompression m_Compression = EBundleCompression.LZ4;
+        [SerializeField] private EFileNameStyle m_FileNameStyle = EFileNameStyle.BundleName;
         [SerializeField] private bool m_CleanOutput = true;
-        [SerializeField] private bool m_CopyToStreamingAssets = true;
+        [SerializeField] private bool m_ClearBuildCache;
+        [SerializeField] private EBundledCopyOption m_BundledCopyOption = EBundledCopyOption.None;
+        [SerializeField] private string m_BundledCopyTags = string.Empty;
+        [SerializeField] private string m_BundleEncryptorName = EncryptionCatalog.NoneName;
+        [SerializeField] private string m_ManifestEncryptorName = EncryptionCatalog.NoneName;
+        [SerializeField] private bool m_PackSharedAssetsAlone;
+        [SerializeField] private bool m_UseAssetDependencyDB;
+        [SerializeField] private bool m_VerifyBuildResult = true;
+        [SerializeField] private bool m_EnableAssetPathValidation = true;
 
         public CollectorConfig CollectorConfig
         {
@@ -67,10 +78,24 @@ namespace NextAsset.Editor.Build
             set => m_PipelineName = value;
         }
 
+        /// <summary>包备注：写进构建报告，便于区分同一包的多次产出。</summary>
+        public string Note
+        {
+            get => m_Note;
+            set => m_Note = value;
+        }
+
         public EBundleCompression Compression
         {
             get => m_Compression;
             set => m_Compression = value;
+        }
+
+        /// <summary>包体导出命名样式；旧资产反序列化得到越界值时回落为按包名命名。</summary>
+        public EFileNameStyle FileNameStyle
+        {
+            get => BundleFileNaming.IsDefined(m_FileNameStyle) ? m_FileNameStyle : EFileNameStyle.BundleName;
+            set => m_FileNameStyle = value;
         }
 
         public bool CleanOutput
@@ -79,11 +104,69 @@ namespace NextAsset.Editor.Build
             set => m_CleanOutput = value;
         }
 
-        public bool CopyToStreamingAssets
+        /// <summary>是否清空引擎中间产物；关闭时复用 OutputCache 做增量构建。</summary>
+        public bool ClearBuildCache
         {
-            get => m_CopyToStreamingAssets;
-            set => m_CopyToStreamingAssets = value;
+            get => m_ClearBuildCache;
+            set => m_ClearBuildCache = value;
         }
+
+        /// <summary>首包拷贝选项；是否为 None 决定是否往内置目录写文件。</summary>
+        public EBundledCopyOption BundledCopyOption
+        {
+            get => m_BundledCopyOption;
+            set => m_BundledCopyOption = value;
+        }
+
+        /// <summary>按标签拷贝时使用的标签（分号分隔）。</summary>
+        public string BundledCopyTags
+        {
+            get => m_BundledCopyTags;
+            set => m_BundledCopyTags = value;
+        }
+
+        /// <summary>包体加密器类型名；未知类型回落为不加密。</summary>
+        public string BundleEncryptorName
+        {
+            get => string.IsNullOrEmpty(m_BundleEncryptorName) ? EncryptionCatalog.NoneName : m_BundleEncryptorName;
+            set => m_BundleEncryptorName = value;
+        }
+
+        /// <summary>清单加密器类型名；未知类型回落为不加密。</summary>
+        public string ManifestEncryptorName
+        {
+            get => string.IsNullOrEmpty(m_ManifestEncryptorName) ? EncryptionCatalog.NoneName : m_ManifestEncryptorName;
+            set => m_ManifestEncryptorName = value;
+        }
+
+        /// <summary>是否让共享资源单独成包。</summary>
+        public bool PackSharedAssetsAlone
+        {
+            get => m_PackSharedAssetsAlone;
+            set => m_PackSharedAssetsAlone = value;
+        }
+
+        /// <summary>是否使用资源依赖缓存库加速收集；缓存只影响速度，不影响收集结果。</summary>
+        public bool UseAssetDependencyDB
+        {
+            get => m_UseAssetDependencyDB;
+            set => m_UseAssetDependencyDB = value;
+        }
+
+        public bool VerifyBuildResult
+        {
+            get => m_VerifyBuildResult;
+            set => m_VerifyBuildResult = value;
+        }
+
+        public bool EnableAssetPathValidation
+        {
+            get => m_EnableAssetPathValidation;
+            set => m_EnableAssetPathValidation = value;
+        }
+
+        /// <summary>是否会在构建后写内置目录。</summary>
+        public bool CopyToStreamingAssets => m_BundledCopyOption != EBundledCopyOption.None;
 
         /// <summary>实际输出目录：留空时按当前平台与包名计算。</summary>
         public string ResolveOutputDirectory()
@@ -102,21 +185,40 @@ namespace NextAsset.Editor.Build
         /// <summary>按当前资产字段组合一次构建的输入参数。</summary>
         public BuildParameters CreateParameters()
         {
+            AssetDependencyDatabase dependencyDatabase = null;
+            if (m_UseAssetDependencyDB)
+            {
+                dependencyDatabase = new AssetDependencyDatabase();
+                dependencyDatabase.Load(BuildPaths.GetDependencyDatabasePath());
+            }
+
             return new BuildParameters
             {
                 Config = m_CollectorConfig,
                 Context = new CollectorContext
                 {
-                    Source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot),
+                    Source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot, dependencyDatabase),
                     MappingFileLoader = path => CollectorMappingFile.Load(BuildPaths.ProjectRoot, path),
+                    EnableAssetPathValidation = m_EnableAssetPathValidation,
+                    PackSharedAssetsAlone = m_PackSharedAssetsAlone,
                 },
-                PackageName = m_PackageName,
-                PackageVersion = m_PackageVersion,
+                DependencyDatabase = dependencyDatabase,
+                BundleEncryptor = EncryptionCatalog.CreateBundleEncryptor(BundleEncryptorName),
+                ManifestEncryptor = EncryptionCatalog.CreateManifestEncryptor(ManifestEncryptorName),
+                PackageName = PackageName,
+                PackageVersion = PackageVersion,
+                PackageNote = m_Note ?? string.Empty,
                 OutputDirectory = ResolveOutputDirectory(),
                 BuildTarget = EditorUserBuildSettings.activeBuildTarget,
                 Compression = m_Compression,
+                FileNameStyle = FileNameStyle,
                 CleanOutput = m_CleanOutput,
-                CopyToStreamingAssets = m_CopyToStreamingAssets,
+                ClearBuildCache = m_ClearBuildCache,
+                BundledCopyOption = m_BundledCopyOption,
+                BundledCopyTags = m_BundledCopyTags ?? string.Empty,
+
+                VerifyBuildResult = m_VerifyBuildResult,
+                EnableAssetPathValidation = m_EnableAssetPathValidation,
                 SimulateCacheDirectory = BuildPaths.GetSimulateCacheDirectory(),
             };
         }

@@ -7,13 +7,15 @@ using UnityEngine;
 
 namespace NextAsset.Editor.Build
 {
-    /// <summary>构建报告中的包条目：包名、字节数、哈希、包内资源数与标签。</summary>
+    /// <summary>构建报告中的包条目：包名、交付文件名、字节数、哈希、CRC32、包内资源数与标签。</summary>
     [Serializable]
     public sealed class BuildReportBundle
     {
         public string BundleName;
+        public string FileName;
         public long Size;
         public string FileHash;
+        public uint FileCrc;
         public int AssetCount;
         public string Tags;
     }
@@ -46,10 +48,15 @@ namespace NextAsset.Editor.Build
     {
         public string PackageName;
         public string PackageVersion;
+        public string PackageNote;
+        public string UnityVersion;
         public string BuildTarget;
         public string Pipeline;
+        public string FileNameStyle;
+        public string Compression;
         public string BuildTimeUtc;
         public string OutputDirectory;
+        public string OutputCacheDirectory;
         public double BuildSeconds;
         public int AssetCount;
         public int BundleCount;
@@ -81,10 +88,17 @@ namespace NextAsset.Editor.Build
             {
                 PackageName = parameters.PackageName ?? string.Empty,
                 PackageVersion = parameters.PackageVersion ?? string.Empty,
+                PackageNote = parameters.PackageNote ?? string.Empty,
+                UnityVersion = Application.unityVersion,
                 BuildTarget = parameters.BuildTarget.ToString(),
                 Pipeline = pipelineName ?? string.Empty,
+                FileNameStyle = parameters.FileNameStyle.ToString(),
+                Compression = parameters.Compression.ToString(),
                 BuildTimeUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
                 OutputDirectory = result.OutputDirectory ?? string.Empty,
+                OutputCacheDirectory = string.IsNullOrEmpty(result.PackageRootDirectory)
+                    ? string.Empty
+                    : BuildPaths.GetPipelineOutputDirectory(result.PackageRootDirectory),
                 BuildSeconds = result.TotalSeconds,
                 BundleCount = result.Bundles.Count,
                 TotalBundleBytes = result.TotalBundleBytes,
@@ -117,8 +131,10 @@ namespace NextAsset.Editor.Build
                 report.Bundles.Add(new BuildReportBundle
                 {
                     BundleName = artifact.BundleName,
+                    FileName = artifact.FileName,
                     Size = artifact.Size,
                     FileHash = artifact.Hash,
+                    FileCrc = artifact.FileCrc,
                     AssetCount = assetCount,
                     Tags = TagsOf(collect, artifact.BundleName),
                 });

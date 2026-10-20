@@ -1,26 +1,47 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.Editor.Collector;
+using NextAsset.Manifest;
 using NextAsset.Utility;
 
 namespace NextAsset.Editor.Build
 {
-    /// <summary>一个包体产物：包名、文件路径、内容哈希与字节数。</summary>
+    /// <summary>一个包体产物：逻辑包名、磁盘上的物理文件名、构建输出路径、内容哈希、CRC32 与字节数。</summary>
     public sealed class BundleArtifact
     {
         public BundleArtifact(string bundleName, string filePath, string hash, long size)
+            : this(bundleName, bundleName, filePath, hash, 0u, size)
+        {
+        }
+
+        public BundleArtifact(
+            string bundleName,
+            string fileName,
+            string filePath,
+            string hash,
+            uint fileCrc,
+            long size)
         {
             BundleName = bundleName ?? throw new ArgumentNullException(nameof(bundleName));
+            FileName = string.IsNullOrEmpty(fileName) ? BundleName : fileName;
             FilePath = filePath ?? string.Empty;
             Hash = hash ?? string.Empty;
+            FileCrc = fileCrc;
             Size = size;
         }
 
         public string BundleName { get; }
 
+        /// <summary>交付目录里的物理文件名：由清单的命名样式派生。</summary>
+        public string FileName { get; }
+
+        /// <summary>构建输出路径（引擎中间产物目录里的原文件）；交付时会移动到交付目录。</summary>
         public string FilePath { get; }
 
         public string Hash { get; }
+
+        /// <summary>文件 CRC32；下载端据此校验。</summary>
+        public uint FileCrc { get; }
 
         public long Size { get; }
     }
@@ -89,6 +110,7 @@ namespace NextAsset.Editor.Build
                 }
 
                 var artifactByName = new Dictionary<string, BundleArtifact>(StringComparer.Ordinal);
+                var fileNameOwner = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (int i = 0; i < artifacts.Count; i++)
                 {
                     BundleArtifact artifact = artifacts[i];
@@ -104,6 +126,14 @@ namespace NextAsset.Editor.Build
                         return output;
                     }
 
+                    // 物理文件名相撞时后写覆盖前写，清单里两个包会指向同一份字节；必须在写清单前拦住。
+                    if (fileNameOwner.TryGetValue(artifact.FileName, out string owner))
+                    {
+                        output.ErrorMessage = "包体文件名冲突: " + artifact.FileName + "（" + owner + " / " + artifact.BundleName + "）";
+                        return output;
+                    }
+
+                    fileNameOwner[artifact.FileName] = artifact.BundleName;
                     artifactByName[artifact.BundleName] = artifact;
                 }
 
@@ -146,20 +176,19 @@ namespace NextAsset.Editor.Build
             public string ErrorMessage => Build != null ? Build.ErrorMessage : "构建未执行";
         }
 
-        public const string RedundancyReportFileName = "redundancy-report.txt";
-
-        public const string CriticalBudgetReportFileName = "critical-budget-report.txt";
-
         /// <summary>收集、打包、写出运行期产物与两份报告；任一步失败即短路并返回失败结论。</summary>
         public BuildRunResult RunFull(
             CollectorConfig config,
             CollectorContext context,
             string outputDirectory,
             IBundlePayloadWriter writer,
-            NextLogger logger = null)
+            NextLogger logger = null,
+            string packageName = null,
+            string packageVersion = "1.0.0",
+            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
         {
             var run = new BuildRunResult();
-            run.Collect = CollectorRunner.Run(config, context);
+            run.Collect = CollectorRunner.Run(config, context, packageName);
             if (!run.Collect.Success)
             {
                 run.Build = new BuildOutput { ErrorMessage = "收集失败: " + run.Collect.ErrorMessage };
@@ -172,14 +201,25 @@ namespace NextAsset.Editor.Build
                 return run;
             }
 
-            ManifestWriter.WriteRuntimeArtifacts(run.Collect, run.Build, outputDirectory, config.name, "1.0.0");
+            string resolvedPackage = string.IsNullOrEmpty(packageName)
+                ? config.FirstPackage.Name
+                : packageName;
+            ManifestWriter.WriteRuntimeArtifacts(
+                run.Collect,
+                run.Build,
+                outputDirectory,
+                resolvedPackage,
+                packageVersion,
+                fileNameStyle);
 
             RedundancyReport redundancy = RedundancyReporter.Generate(run.Collect);
-            run.RedundancyReportPath = System.IO.Path.Combine(outputDirectory, RedundancyReportFileName);
+            run.RedundancyReportPath = System.IO.Path.Combine(
+                outputDirectory, PackageFileNaming.GetRedundancyReportFileName(resolvedPackage, packageVersion));
             redundancy.Write(run.RedundancyReportPath);
 
             CriticalBudgetReport budget = CriticalBudgetReporter.Analyze(run.Collect, config, context.Source, logger);
-            run.CriticalBudgetReportPath = System.IO.Path.Combine(outputDirectory, CriticalBudgetReportFileName);
+            run.CriticalBudgetReportPath = System.IO.Path.Combine(
+                outputDirectory, PackageFileNaming.GetCriticalBudgetReportFileName(resolvedPackage, packageVersion));
             budget.Write(run.CriticalBudgetReportPath);
             return run;
         }

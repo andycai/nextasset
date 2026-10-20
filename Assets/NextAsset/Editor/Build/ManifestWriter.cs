@@ -136,23 +136,19 @@ namespace NextAsset.Editor.Build
         }
     }
 
-    /// <summary>清单写出：真机清单、模拟清单、版本记录与包哈希文件。</summary>
+    /// <summary>
+    /// 清单写出：真机清单（二进制 + 可读 JSON）、模拟清单、版本记录与包哈希。
+    /// 包级文件名统一由 <see cref="PackageFileNaming"/> 派生，都以包名为前缀。
+    /// </summary>
     public static class ManifestWriter
     {
-        public const string ManifestFileName = "manifest.bytes";
-
-        public const string SimulateManifestFileName = "simulate-manifest.bytes";
-
-        public const string VersionFileName = "version.txt";
-
-        public const string HashExtension = ".hash";
-
         /// <summary>由收集结果与包体产物构造真机清单；不含资源工程路径。</summary>
         public static PackageManifest BuildManifest(
             CollectResult collect,
             BuildOutput build,
             string packageName,
-            string packageVersion)
+            string packageVersion,
+            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
         {
             if (collect == null)
             {
@@ -164,7 +160,7 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentNullException(nameof(build));
             }
 
-            return BuildManifestCore(collect, build, packageName, packageVersion, GetAssetName);
+            return BuildManifestCore(collect, build, packageName, packageVersion, GetAssetName, fileNameStyle);
         }
 
         /// <summary>
@@ -174,7 +170,8 @@ namespace NextAsset.Editor.Build
         public static PackageManifest BuildEditorSimulationManifest(
             CollectResult collect,
             string packageName,
-            string packageVersion)
+            string packageVersion,
+            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
         {
             if (collect == null)
             {
@@ -191,7 +188,8 @@ namespace NextAsset.Editor.Build
                 null,
                 packageName,
                 packageVersion,
-                path => IsScene(path) ? path : GetAssetName(path));
+                path => IsScene(path) ? path : GetAssetName(path),
+                fileNameStyle);
         }
 
         private static PackageManifest BuildManifestCore(
@@ -199,7 +197,8 @@ namespace NextAsset.Editor.Build
             BuildOutput build,
             string packageName,
             string packageVersion,
-            Func<string, string> assetNameOf)
+            Func<string, string> assetNameOf,
+            EFileNameStyle fileNameStyle)
         {
             var bundleIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
             var bundleEntries = new List<BundleEntry>();
@@ -212,6 +211,7 @@ namespace NextAsset.Editor.Build
                 bundleEntries.Add(new BundleEntry(
                     bundle.BundleName,
                     artifact != null ? artifact.Hash : string.Empty,
+                    artifact != null ? artifact.FileCrc : 0u,
                     artifact != null ? artifact.Size : 0L,
                     addresses,
                     bundle.Tags));
@@ -244,7 +244,8 @@ namespace NextAsset.Editor.Build
                 packageName,
                 packageVersion,
                 assetEntries.ToArray(),
-                bundleEntries.ToArray());
+                bundleEntries.ToArray(),
+                fileNameStyle);
         }
 
         /// <summary>由同一收集结果构造模拟清单，额外填充资源工程路径与资源标识。</summary>
@@ -378,13 +379,18 @@ namespace NextAsset.Editor.Build
             return assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>写出真机清单、版本记录与全部包哈希文件；构建失败时拒绝写出。</summary>
+        /// <summary>
+        /// 写出真机清单（二进制 + 可读 JSON）、模拟清单、版本记录与包级哈希；构建失败时拒绝写出。
+        /// 逐包哈希不再单独落盘——它已经在清单的包条目里，单独文件既冗余又可能与清单不同步。
+        /// </summary>
         public static void WriteRuntimeArtifacts(
             CollectResult collect,
             BuildOutput build,
             string outputDirectory,
             string packageName,
-            string packageVersion)
+            string packageVersion,
+            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName,
+            IManifestEncryptor encryptor = null)
         {
             if (collect == null || !collect.Success)
             {
@@ -407,29 +413,30 @@ namespace NextAsset.Editor.Build
                 Directory.CreateDirectory(outputDirectory);
             }
 
-            PackageManifest manifest = BuildManifest(collect, build, packageName, packageVersion);
-            File.WriteAllBytes(Path.Combine(outputDirectory, ManifestFileName), ManifestSerializer.ToBytes(manifest));
-            File.WriteAllBytes(Path.Combine(outputDirectory, SimulateManifestFileName), SimulateManifestSerializer.ToBytes(BuildSimulateManifest(collect, manifest)));
-
-            PackageVersionFile.WriteVersion(Path.Combine(outputDirectory, VersionFileName), packageVersion);
-            for (int i = 0; i < build.Bundles.Count; i++)
+            PackageManifest manifest = BuildManifest(collect, build, packageName, packageVersion, fileNameStyle);
+            byte[] manifestBytes = ManifestSerializer.ToBytes(manifest);
+            if (encryptor != null)
             {
-                BundleArtifact artifact = build.Bundles[i];
-                PackageVersionFile.WriteHash(
-                    Path.Combine(outputDirectory, SanitizeFileName(artifact.BundleName) + HashExtension),
-                    artifact.Hash);
+                manifestBytes = encryptor.Encrypt(manifestBytes);
             }
-        }
+            File.WriteAllBytes(
+                Path.Combine(outputDirectory, PackageFileNaming.GetManifestBinaryFileName(packageName, packageVersion)),
+                manifestBytes);
+            File.WriteAllText(
+                Path.Combine(outputDirectory, PackageFileNaming.GetManifestJsonFileName(packageName, packageVersion)),
+                ManifestJsonSerializer.ToJson(manifest));
+            File.WriteAllBytes(
+                Path.Combine(outputDirectory, PackageFileNaming.GetSimulateManifestFileName(packageName, packageVersion)),
+                SimulateManifestSerializer.ToBytes(BuildSimulateManifest(collect, manifest)));
 
-        /// <summary>把包名转为安全的文件名片段。</summary>
-        public static string SanitizeFileName(string bundleName)
-        {
-            if (string.IsNullOrEmpty(bundleName))
-            {
-                return "bundle";
-            }
+            PackageVersionFile.WriteVersion(
+                Path.Combine(outputDirectory, PackageFileNaming.GetPackageVersionFileName(packageName)),
+                packageVersion);
 
-            return bundleName.Replace('/', '_').Replace('\\', '_');
+            // 包级哈希是清单二进制自身的 CRC32，供远端版本校验；逐包哈希只存在清单里。
+            PackageVersionFile.WriteHash(
+                Path.Combine(outputDirectory, PackageFileNaming.GetPackageHashFileName(packageName, packageVersion)),
+                CRC32.Compute(manifestBytes).ToString("x8"));
         }
     }
 }

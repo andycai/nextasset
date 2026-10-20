@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using NextAsset.Manifest;
 
 namespace NextAsset.Editor.Build
 {
@@ -10,8 +11,6 @@ namespace NextAsset.Editor.Build
     /// </summary>
     public static class BuildRunner
     {
-        public const string ReportFileName = "build-report.json";
-
         public static BuildResult Run(BuildParameters parameters, string pipelineName, IBuildProgress progress = null)
         {
             if (parameters == null)
@@ -56,9 +55,14 @@ namespace NextAsset.Editor.Build
                 result.Report = BuildReport.Create(parameters, pipelineName, result);
                 if (!string.IsNullOrEmpty(result.OutputDirectory) && Directory.Exists(result.OutputDirectory))
                 {
-                    result.ReportPath = Path.Combine(result.OutputDirectory, ReportFileName);
+                    result.ReportPath = Path.Combine(
+                        result.OutputDirectory,
+                        PackageFileNaming.GetBuildReportFileName(parameters.PackageName, parameters.PackageVersion));
                     BuildReport.Write(result.ReportPath, result.Report);
                 }
+
+                // 依赖缓存只影响下次收集速度：构建成功后统一落盘，失败时不写半份缓存。
+                parameters.DependencyDatabase?.Save();
 
                 progress?.Progress(1f, "构建完成");
                 return result;
@@ -69,7 +73,7 @@ namespace NextAsset.Editor.Build
             }
         }
 
-        /// <summary>清理输出目录、内置只读根与模拟清单缓存；返回被删除的工程相对路径。</summary>
+        /// <summary>清理包根目录（含中间产物与全部版本）、内置只读根与模拟清单缓存；返回被删除的工程相对路径。</summary>
         public static List<string> Clean(BuildParameters parameters)
         {
             var removed = new List<string>();

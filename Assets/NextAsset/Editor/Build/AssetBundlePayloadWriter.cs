@@ -2,25 +2,37 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using NextAsset.Editor.Collector;
-using NextAsset.Utility;
+using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
 
 namespace NextAsset.Editor.Build
 {
     /// <summary>
-    /// 基于可脚本化构建管线的包体写出：一次构建调用写出整批包，产物文件名等于包名。
+    /// 基于可脚本化构建管线的包体写出：一次构建调用写出整批包。
+    /// 引擎只能按包里声明的名字落盘，所以先写进中间目录，再由构建管线按命名样式改名搬进交付目录。
     /// 逐包调用会为每个包重建一次构建管线，既慢又会丢掉跨包依赖信息，因此按整批写出。
     /// </summary>
     public sealed class AssetBundlePayloadWriter : IBundlePayloadWriter
     {
         private readonly BuildTarget m_Target;
         private readonly EBundleCompression m_Compression;
+        private readonly EFileNameStyle m_FileNameStyle;
+        private readonly bool m_ForceRebuild;
+        private readonly IBundleEncryptor m_Encryptor;
 
-        public AssetBundlePayloadWriter(BuildTarget target, EBundleCompression compression)
+        public AssetBundlePayloadWriter(
+            BuildTarget target,
+            EBundleCompression compression,
+            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName,
+            bool forceRebuild = false,
+            IBundleEncryptor encryptor = null)
         {
+            m_Encryptor = encryptor;
             m_Target = target;
             m_Compression = compression;
+            m_FileNameStyle = BundleFileNaming.IsDefined(fileNameStyle) ? fileNameStyle : EFileNameStyle.BundleName;
+            m_ForceRebuild = forceRebuild;
         }
 
         public IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
@@ -56,8 +68,9 @@ namespace NextAsset.Editor.Build
                 };
             }
 
+            // 关掉强制重建时引擎复用中间目录里的缓存，未变资源不再重新打包（增量构建）。
             AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
-                outputDirectory, builds, ToOptions(m_Compression), m_Target);
+                outputDirectory, builds, ToOptions(m_Compression, m_ForceRebuild), m_Target);
             if (manifest == null)
             {
                 throw new InvalidOperationException("构建管线未返回包清单，检查构建设置与资源导入错误");
@@ -75,26 +88,45 @@ namespace NextAsset.Editor.Build
                     throw new InvalidOperationException("构建管线未产出包体: " + bundleName);
                 }
 
+                // 加密先于取哈希：清单记录的必须是磁盘上密文的哈希与 CRC，否则下载校验必然失败。
                 byte[] bytes = File.ReadAllBytes(filePath);
-                // 哈希口径与下载切片一致：CRC32 小写八位十六进制文本（manifest 设计 v4 / 设计 v3）。
-                string hash = CRC32.Compute(bytes).ToString("x8");
-                artifacts.Add(new BundleArtifact(bundleName, filePath, hash, bytes.LongLength));
+                if (m_Encryptor != null)
+                {
+                    bytes = m_Encryptor.Encrypt(bytes);
+                    File.WriteAllBytes(filePath, bytes);
+                }
+
+                string hash = FileHashUtility.ComputeContentHash(bytes);
+                string fileName = BundleFileNaming.GetFileName(m_FileNameStyle, bundleName, hash);
+                artifacts.Add(new BundleArtifact(
+                    bundleName, fileName, filePath, hash, FileHashUtility.ComputeCrc32(bytes), bytes.LongLength));
             }
 
             return artifacts;
         }
 
-        private static BuildAssetBundleOptions ToOptions(EBundleCompression compression)
+        private static BuildAssetBundleOptions ToOptions(EBundleCompression compression, bool forceRebuild)
         {
+            BuildAssetBundleOptions options;
             switch (compression)
             {
                 case EBundleCompression.LZMA:
-                    return BuildAssetBundleOptions.None;
+                    options = BuildAssetBundleOptions.None;
+                    break;
                 case EBundleCompression.Uncompressed:
-                    return BuildAssetBundleOptions.UncompressedAssetBundle;
+                    options = BuildAssetBundleOptions.UncompressedAssetBundle;
+                    break;
                 default:
-                    return BuildAssetBundleOptions.ChunkBasedCompression;
+                    options = BuildAssetBundleOptions.ChunkBasedCompression;
+                    break;
             }
+
+            if (forceRebuild)
+            {
+                options |= BuildAssetBundleOptions.ForceRebuildAssetBundle;
+            }
+
+            return options;
         }
 
         /// <summary>

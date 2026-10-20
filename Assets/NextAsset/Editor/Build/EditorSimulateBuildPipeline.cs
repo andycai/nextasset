@@ -27,7 +27,7 @@ namespace NextAsset.Editor.Build
 
             progress?.Stage("收集", "收集资源与依赖闭包");
             var watch = Stopwatch.StartNew();
-            CollectResult collect = CollectorRunner.Run(parameters.Config, parameters.Context);
+            CollectResult collect = CollectorRunner.Run(parameters.Config, parameters.Context, parameters.PackageName);
             watch.Stop();
             result.Collect = collect;
             result.AddStage(
@@ -48,7 +48,7 @@ namespace NextAsset.Editor.Build
                 : parameters.SimulateCacheDirectory;
 
             PackageManifest manifest = ManifestWriter.BuildEditorSimulationManifest(
-                collect, parameters.PackageName, parameters.PackageVersion);
+                collect, parameters.PackageName, parameters.PackageVersion, parameters.FileNameStyle);
             SimulateManifest simulate = ManifestWriter.BuildSimulateManifest(collect, manifest);
             byte[] bytes = SimulateManifestSerializer.ToBytes(simulate);
             ICollectorAssetSource source = parameters.Context.Source;

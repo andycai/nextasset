@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.Editor.Collector;
+using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
 
@@ -14,6 +15,10 @@ namespace NextAsset.Editor.Build
     /// -nextAssetConfig &lt;CollectorConfig 资产路径&gt;
     /// -nextAssetOutput &lt;输出目录&gt;
     /// -nextAssetPipeline &lt;AssetBundle|EditorSimulate&gt;
+    /// -nextAssetNameStyle &lt;BundleName|HashName|BundleName_HashName&gt;
+    /// -nextAssetPackage &lt;包名|all&gt;（all 表示依次构建收集配置里的每个包）
+    /// -nextAssetCopy &lt;None|ClearAndCopyAll|ClearAndCopyByTags|OnlyCopyAll|OnlyCopyByTags&gt;
+    /// -nextAssetCopyTags &lt;分号分隔的标签&gt;
     /// -nextAssetNoCopy（不拷贝到内置目录）
     /// 构建失败时以非零退出码结束。
     /// </summary>
@@ -41,23 +46,85 @@ namespace NextAsset.Editor.Build
                 return;
             }
 
-            BuildResult result = BuildRunner.Run(settings.CreateParameters(), settings.PipelineName);
-            if (!result.Success)
+            string packageArgument = ReadArgument(Environment.GetCommandLineArgs(), "-nextAssetPackage");
+            List<string> packages = ResolvePackages(settings, packageArgument);
+            if (packages == null)
             {
-                Fail(result.ErrorMessage);
+                Fail("收集配置里没有可构建的包: " + (packageArgument ?? "（未指定）"));
                 return;
             }
 
-            string location = !string.IsNullOrEmpty(result.OutputDirectory)
-                ? DisplayPath(result.OutputDirectory)
-                : DisplayPath(result.SimulateManifestPath);
-            string report = string.IsNullOrEmpty(result.ReportPath)
-                ? "（模拟构建不产出报告）"
-                : DisplayPath(result.ReportPath);
-            Debug.Log(
-                "[NextAsset] 构建成功: " + location
-                + " / " + result.Bundles.Count + " 个包体 / 报告 " + report);
+            // 逐个包构建时资产引用可能被卸载：先握住配置引用，每轮显式传回去。
+            CollectorConfig config = settings.CollectorConfig;
+            if (config == null)
+            {
+                Fail("构建设置没有关联收集配置");
+                return;
+            }
+
+            int succeeded = 0;
+            for (int i = 0; i < packages.Count; i++)
+            {
+                if (config.FindPackage(packages[i]) == null)
+                {
+                    Fail("收集配置里没有名为 " + packages[i] + " 的收集包");
+                    return;
+                }
+
+                settings.PackageName = packages[i];
+                settings.CollectorConfig = config;
+                BuildParameters parameters = settings.CreateParameters();
+                parameters.Config = config;
+                BuildResult result = BuildRunner.Run(parameters, settings.PipelineName);
+                if (!result.Success)
+                {
+                    Fail("包 " + packages[i] + " 构建失败: " + result.ErrorMessage);
+                    return;
+                }
+
+                succeeded++;
+                string location = !string.IsNullOrEmpty(result.OutputDirectory)
+                    ? DisplayPath(result.OutputDirectory)
+                    : DisplayPath(result.SimulateManifestPath);
+                string report = string.IsNullOrEmpty(result.ReportPath)
+                    ? "（模拟构建不产出报告）"
+                    : DisplayPath(result.ReportPath);
+                Debug.Log(
+                    "[NextAsset] 构建成功 [" + packages[i] + "]: " + location
+                    + " / " + result.Bundles.Count + " 个包体（"
+                    + (result.Report != null ? result.Report.FileNameStyle : "?") + "）"
+                    + " / 报告 " + report);
+            }
+
+            Debug.Log("[NextAsset] 全部构建完成: " + succeeded + " 个包");
             Exit(0);
+        }
+
+        /// <summary>
+        /// 解析要构建的包：未指定时用设置里的包名，all 表示收集配置里的全部启用包。
+        /// 返回 null 表示配置里没有可构建的包。
+        /// </summary>
+        private static List<string> ResolvePackages(BuildSettings settings, string argument)
+        {
+            if (!string.Equals(argument, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                return new List<string> { string.IsNullOrEmpty(argument) ? settings.PackageName : argument };
+            }
+
+            var names = new List<string>();
+            if (settings.CollectorConfig != null)
+            {
+                IReadOnlyList<CollectorPackage> packages = settings.CollectorConfig.Packages;
+                for (int i = 0; i < packages.Count; i++)
+                {
+                    if (packages[i].Enabled)
+                    {
+                        names.Add(packages[i].Name);
+                    }
+                }
+            }
+
+            return names.Count > 0 ? names : null;
         }
 
         private static bool TryApplyCommandLineOverrides(BuildSettings settings, out string error)
@@ -84,6 +151,19 @@ namespace NextAsset.Editor.Build
                 settings.OutputDirectory = output;
             }
 
+            string nameStyle = ReadArgument(args, "-nextAssetNameStyle");
+            if (!string.IsNullOrEmpty(nameStyle))
+            {
+                if (!Enum.TryParse(nameStyle, true, out EFileNameStyle style)
+                    || !BundleFileNaming.IsDefined(style))
+                {
+                    error = "命令行指定的包体命名样式未知: " + nameStyle;
+                    return false;
+                }
+
+                settings.FileNameStyle = style;
+            }
+
             string pipeline = ReadArgument(args, "-nextAssetPipeline");
             if (!string.IsNullOrEmpty(pipeline))
             {
@@ -96,11 +176,29 @@ namespace NextAsset.Editor.Build
                 settings.PipelineName = pipeline;
             }
 
+            string copy = ReadArgument(args, "-nextAssetCopy");
+            if (!string.IsNullOrEmpty(copy))
+            {
+                if (!Enum.TryParse(copy, true, out EBundledCopyOption copyOption))
+                {
+                    error = "命令行指定的首包拷贝选项未知: " + copy;
+                    return false;
+                }
+
+                settings.BundledCopyOption = copyOption;
+            }
+
+            string copyTags = ReadArgument(args, "-nextAssetCopyTags");
+            if (!string.IsNullOrEmpty(copyTags))
+            {
+                settings.BundledCopyTags = copyTags;
+            }
+
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "-nextAssetNoCopy", StringComparison.Ordinal))
                 {
-                    settings.CopyToStreamingAssets = false;
+                    settings.BundledCopyOption = EBundledCopyOption.None;
                 }
             }
 
