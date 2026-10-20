@@ -145,9 +145,23 @@ await update;
 |---|---|
 | Collector Window | 创建/选择收集配置，增删与排序收集组，编辑打包策略、寻址规则、忽略规则与标签；执行收集预览并保存资产 |
 | Builder Window | 选择构建设置与构建管线（`AssetBundle` / `EditorSimulate`），执行构建/收集预览/清理，查看阶段耗时与产物路径 |
-| Reporter Window | 载入 `build-report.json`，按概览、资源包、资源、冗余四个视图复核构建结论 |
+| Reporter Window | 载入 `<包名>_<版本>.report`，按概览、资源包、资源、冗余四个视图复核构建结论 |
 
-构建设置是 `BuildSettings` 资产（`Create > NextAsset > Build Settings`），记录收集配置、包名与版本、输出目录、管线、压缩方式与首包拷贝开关。默认输出 `Bundles/<平台>/<包名>`；真机构建同时写出 `manifest.bytes`、`version.txt`、`*.hash`、冗余与关键资源体积报告以及 `build-report.json`，勾选「拷贝到内置目录」时会复制到 `Assets/StreamingAssets/NextAsset/<包名>`。
+构建设置是 `BuildSettings` 资产（`Create > NextAsset > Build Settings`），记录收集配置、包名与版本、包备注、包体命名样式、输出目录、管线、压缩方式与首包拷贝开关。
+
+输出目录按 YooAsset 的分层组织：`Bundles/<平台>/<包名>/OutputCache` 放引擎中间产物（增量构建复用），`Bundles/<平台>/<包名>/<版本>` 放交付产物。交付目录里的文件名都以包名为前缀：
+
+| 文件 | 说明 |
+|---|---|
+| `<包名>_<版本>.bytes` | 清单二进制（CRC32 尾部校验） |
+| `<包名>_<版本>.json` | 同一份清单的可读 JSON，字段与二进制一致（YooAsset 同样输出该文件供预览） |
+| `<包名>_<版本>.hash` | 清单二进制的 CRC32，供远端版本校验 |
+| `<包名>.version` | 当前有效版本号 |
+| `<包名>_<版本>.report` | 构建报告（JSON 内容） |
+| `<包名>_<版本>.redundancy.txt` / `.critical-budget.txt` | 冗余与关键资源体积报告 |
+| `<包名>_<版本>.simulate.bytes` | 编辑器模拟清单 |
+
+逐包哈希只存在清单的包条目里（`FileHash` 内容 MD5 与 `FileCrc` CRC32），不再单独写 `.hash` 文件。包体文件名由命名样式决定：`BundleName`（包名）、`BundleName_HashName`（包名 + 内容哈希）、`HashName`（只用内容哈希）。勾选「拷贝到内置目录」时，清单、包哈希、版本记录、构建报告与全部包体会拍平复制到 `Assets/StreamingAssets/NextAsset/<包名>`（可读 JSON 与两份报告不复制）。
 
 批处理构建（CI 可直接调用，失败以非零退出）：
 
@@ -161,7 +175,20 @@ await update;
   -logFile Logs/build.log
 ```
 
-可选参数：`-nextAssetConfig`、`-nextAssetOutput`、`-nextAssetPipeline`、`-nextAssetNoCopy`；省略时读取工程内的 `BuildSettings` 资产。
+可选参数：
+
+| 参数 | 含义 |
+|---|---|
+| `-nextAssetConfig` | 收集配置资产路径 |
+| `-nextAssetOutput` | 包根目录（默认 `Bundles/<平台>/<包名>`） |
+| `-nextAssetPackage` | 要构建的收集包名；`all` 依次构建配置里全部启用的包 |
+| `-nextAssetPipeline` | `AssetBundle` 或 `EditorSimulate` |
+| `-nextAssetNameStyle` | `BundleName` / `BundleName_HashName` / `HashName` |
+| `-nextAssetCopy` | 首包拷贝五档之一 |
+| `-nextAssetCopyTags` | 按标签拷贝时的标签（分号分隔） |
+| `-nextAssetNoCopy` | 等价于 `-nextAssetCopy None` |
+
+省略时读取工程内的 `BuildSettings` 资产。
 
 ## 运行测试
 
