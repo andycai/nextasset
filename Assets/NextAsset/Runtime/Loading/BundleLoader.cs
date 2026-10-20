@@ -13,12 +13,16 @@ namespace NextAsset.Loading
         private readonly List<ProviderBase> m_Providers = new List<ProviderBase>();
         private readonly List<BundleLoader> m_Dependents = new List<BundleLoader>();
 
-        public BundleLoader(string bundleName)
+        public BundleLoader(string bundleName, string fileName = null)
         {
             BundleName = bundleName ?? string.Empty;
+            FileName = string.IsNullOrEmpty(fileName) ? BundleName : fileName;
         }
 
         public string BundleName { get; }
+
+        /// <summary>磁盘上的物理文件名（由清单的命名样式派生）；读取包体按它定位，包名只作逻辑标识。</summary>
+        public string FileName { get; }
 
         /// <summary>被多少个提供者引用。</summary>
         public int ProviderCount => m_Providers.Count;

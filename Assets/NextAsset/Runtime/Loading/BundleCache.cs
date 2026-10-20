@@ -55,7 +55,7 @@ namespace NextAsset.Loading
 
         public IReadOnlyList<BundleLoader> Loaders => m_Order;
 
-        public BundleLoader GetOrCreate(string bundleName)
+        public BundleLoader GetOrCreate(string bundleName, string fileName = null)
         {
             string name = bundleName ?? string.Empty;
             if (m_Loaders.TryGetValue(name, out BundleLoader existing))
@@ -63,7 +63,7 @@ namespace NextAsset.Loading
                 return existing;
             }
 
-            var loader = new BundleLoader(name);
+            var loader = new BundleLoader(name, fileName);
             loader.Registry = Registry;
             m_Loaders[name] = loader;
             m_Order.Add(loader);

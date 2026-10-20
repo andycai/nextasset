@@ -238,7 +238,7 @@ namespace NextAsset.Loading
             }
 
             m_AssetName = entry.AssetName;
-            Loader = m_Package.Cache.GetOrCreate(bundle.BundleName);
+            Loader = m_Package.Cache.GetOrCreate(bundle.BundleName, bundle.GetFileName(m_Package.Manifest.OutputNameStyle));
             Loader.AddProvider(this);
             Loader.RefreshPriority();
             m_Package.RequestLoadWithDependencies(Loader, entry, MaxHandlePriority, OnLoaderReady);

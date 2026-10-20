@@ -42,7 +42,7 @@ namespace NextAsset.Loading
             byte[] payload = null;
             if (!m_Cache.SkipPayloadRead)
             {
-                if (!m_Cache.TryReadPayload(m_Loader.BundleName, out payload, out string error))
+                if (!m_Cache.TryReadPayload(m_Loader.FileName, out payload, out string error))
                 {
                     m_Loader.IsFailed = true;
                     m_Loader.Error = error;

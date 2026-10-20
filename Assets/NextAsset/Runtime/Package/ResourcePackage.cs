@@ -111,7 +111,9 @@ namespace NextAsset.Loading
                         continue;
                     }
 
-                    BundleLoader dependency = Cache.GetOrCreate(Manifest.Bundles[index].BundleName);
+                    BundleEntry dependencyEntry = Manifest.Bundles[index];
+                    BundleLoader dependency = Cache.GetOrCreate(
+                        dependencyEntry.BundleName, dependencyEntry.GetFileName(Manifest.OutputNameStyle));
                     dependency.AddDependent(loader);
                     dependencies.Add(dependency);
                 }
