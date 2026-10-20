@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.FileAccess;
+using NextAsset.Utility;
 
 namespace NextAsset.Download
 {
@@ -17,23 +18,38 @@ namespace NextAsset.Download
         Paused = 7,
     }
 
-    /// <summary>单个包文件的下载请求：包名（同时作为落盘文件名）、远端地址、期望哈希与期望大小。</summary>
+    /// <summary>
+    /// 单个包文件的下载请求：逻辑包名、落盘文件名（由清单命名样式派生）、远端地址、期望哈希、期望 CRC32 与期望大小。
+    /// </summary>
     public readonly struct DownloadRequest
     {
         public string BundleName { get; }
+
+        /// <summary>落盘文件名；旧调用方不传时等于包名。</summary>
+        public string FileName { get; }
 
         public string Url { get; }
 
         public string FileHash { get; }
 
+        /// <summary>期望的 CRC32；为 0 表示清单没有记录，退回按 <see cref="FileHash"/> 校验。</summary>
+        public uint FileCrc { get; }
+
         /// <summary>清单记录的整文件大小；未知时为负数。</summary>
         public long FileSize { get; }
 
         public DownloadRequest(string bundleName, string url, string fileHash, long fileSize)
+            : this(bundleName, bundleName, url, fileHash, 0u, fileSize)
+        {
+        }
+
+        public DownloadRequest(string bundleName, string fileName, string url, string fileHash, uint fileCrc, long fileSize)
         {
             BundleName = string.IsNullOrEmpty(bundleName) ? throw new ArgumentException("包名不得为空", nameof(bundleName)) : bundleName;
+            FileName = string.IsNullOrEmpty(fileName) ? BundleName : fileName;
             Url = url ?? throw new ArgumentNullException(nameof(url));
             FileHash = fileHash ?? string.Empty;
+            FileCrc = fileCrc;
             FileSize = fileSize;
         }
     }
@@ -100,16 +116,16 @@ namespace NextAsset.Download
 
         public string BundleName => m_Request.BundleName;
 
-        /// <summary>包产物文件名等于包名，不附加扩展名（与 manifest 切片约定一致）。</summary>
-        public string FileName => m_Request.BundleName;
+        /// <summary>落盘文件名：由清单的命名样式派生，包名只作逻辑标识。</summary>
+        public string FileName => m_Request.FileName;
 
         public string Url => m_Request.Url;
 
         /// <summary>最终落盘路径。</summary>
-        public string TargetPath => m_Request.BundleName;
+        public string TargetPath => m_Request.FileName;
 
         /// <summary>传输期间的内存镜像临时文件路径；只在传输中出现，完成、失败与取消后清理。</summary>
-        public string TempPath => m_Request.BundleName + ".downloading";
+        public string TempPath => m_Request.FileName + ".downloading";
 
         public long TotalBytes => m_TotalBytes;
 
@@ -359,12 +375,26 @@ namespace NextAsset.Download
                 return;
             }
 
-            string actualHash = m_Settings.HashProvider(content);
-            if (!string.IsNullOrEmpty(m_Request.FileHash)
-                && !string.Equals(actualHash, m_Request.FileHash, StringComparison.OrdinalIgnoreCase))
+            // 清单同时记录 CRC32 与内容哈希：有 CRC 时按 CRC 校验（与 YooAsset 下载端一致），
+            // 旧清单没有 CRC 才退回按内容哈希校验。
+            if (m_Request.FileCrc != 0u)
             {
-                Fail("内容哈希不符：期望 " + m_Request.FileHash + "，实际 " + actualHash);
-                return;
+                uint actualCrc = CRC32.Compute(content);
+                if (actualCrc != m_Request.FileCrc)
+                {
+                    Fail("CRC32 不符：期望 " + m_Request.FileCrc.ToString("x8") + "，实际 " + actualCrc.ToString("x8"));
+                    return;
+                }
+            }
+            else
+            {
+                string actualHash = m_Settings.HashProvider(content);
+                if (!string.IsNullOrEmpty(m_Request.FileHash)
+                    && !string.Equals(actualHash, m_Request.FileHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    Fail("内容哈希不符：期望 " + m_Request.FileHash + "，实际 " + actualHash);
+                    return;
+                }
             }
 
             m_State = EDownloadTaskState.Writing;

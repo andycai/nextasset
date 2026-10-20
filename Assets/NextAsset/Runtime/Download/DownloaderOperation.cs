@@ -150,7 +150,7 @@ namespace NextAsset.Download
             {
                 if (bundles[i] != null && MatchesTags(bundles[i].Tags, tags))
                 {
-                    operation.AddBundle(service, bundles[i]);
+                    operation.AddBundle(service, bundles[i], manifest.OutputNameStyle);
                 }
             }
 
@@ -207,7 +207,7 @@ namespace NextAsset.Download
             BundleEntry bundle = manifest.Bundles[bundleIndex];
             if (bundle != null && included.Add(bundle.BundleName))
             {
-                operation.AddBundle(service, bundle);
+                operation.AddBundle(service, bundle, manifest.OutputNameStyle);
             }
 
             AssetEntry[] assets = manifest.Assets;
@@ -226,12 +226,16 @@ namespace NextAsset.Download
             }
         }
 
-        private void AddBundle(RemoteService service, BundleEntry bundle)
+        private void AddBundle(RemoteService service, BundleEntry bundle, EFileNameStyle style)
         {
+            // 远端地址与落盘文件名都用清单派生的物理文件名，包名只作逻辑标识。
+            string fileName = bundle.GetFileName(style);
             var request = new DownloadRequest(
                 bundle.BundleName,
-                service.GetBundleUrl(bundle.BundleName),
+                fileName,
+                service.GetBundleUrl(fileName),
                 bundle.FileHash,
+                bundle.FileCrc,
                 bundle.FileSize);
             Submit(request, m_RequesterId, m_RequesterPriority);
         }

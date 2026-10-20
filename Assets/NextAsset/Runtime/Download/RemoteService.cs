@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using NextAsset.AsyncOperation;
+using NextAsset.Manifest;
 
 namespace NextAsset.Download
 {
@@ -21,11 +22,13 @@ namespace NextAsset.Download
 
         public string PackageName { get; }
 
+        /// <summary>版本记录地址：`{Base}/{包名}.version`，与构建产物的版本记录同名。</summary>
         public string GetVersionUrl()
         {
-            return BaseUrl + "/" + PackageName + "/version";
+            return BaseUrl + "/" + PackageFileNaming.GetPackageVersionFileName(PackageName);
         }
 
+        /// <summary>清单地址：`{Base}/{包名}_{版本}.bytes`，与构建产物的清单二进制同名。</summary>
         public string GetManifestUrl(string version)
         {
             if (string.IsNullOrEmpty(version))
@@ -33,7 +36,7 @@ namespace NextAsset.Download
                 throw new ArgumentException("版本号不得为空", nameof(version));
             }
 
-            return BaseUrl + "/" + PackageName + "/" + version + "/manifest";
+            return BaseUrl + "/" + PackageFileNaming.GetManifestBinaryFileName(PackageName, version);
         }
 
         public string GetBundleUrl(string bundleName)

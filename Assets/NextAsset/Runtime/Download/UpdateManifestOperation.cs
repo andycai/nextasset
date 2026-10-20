@@ -7,8 +7,8 @@ namespace NextAsset.Download
     /// <summary>更新清单原语：请求清单字节、解密、校验、解析并落地；任一步失败不写入清单文件。</summary>
     public sealed class UpdateManifestOperation : RemoteRequestOperation
     {
-        /// <summary>清单在可写来源内的落地路径。</summary>
-        public const string ManifestFilePath = "manifest";
+        /// <summary>清单在可写来源内的落地文件名：与远端、构建产物同名。</summary>
+        public string ManifestFilePath => PackageFileNaming.GetManifestBinaryFileName(m_Service.PackageName, m_Version);
 
         private readonly RemoteService m_Service;
         private readonly string m_Version;
