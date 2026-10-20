@@ -53,9 +53,11 @@ namespace NextAsset.Manifest
                 return false;
             }
 
-            if (formatVersion <= 0 || formatVersion > PackageManifest.CurrentFormatVersion)
+            if (formatVersion < PackageManifest.MinSupportedFormatVersion
+                || formatVersion > PackageManifest.CurrentFormatVersion)
             {
-                error = "不支持的清单格式版本 " + formatVersion + "（当前支持 " + PackageManifest.CurrentFormatVersion + "）";
+                error = "不支持的清单格式版本 " + formatVersion
+                    + "（支持 " + PackageManifest.MinSupportedFormatVersion + ".." + PackageManifest.CurrentFormatVersion + "）";
                 return false;
             }
 
@@ -69,6 +71,24 @@ namespace NextAsset.Manifest
             {
                 error = "清单缺少包版本：" + reader.Error;
                 return false;
+            }
+
+            // v1 没有命名样式字段：历史产物按包名命名，样式一律按 BundleName 补齐。
+            EFileNameStyle outputNameStyle = EFileNameStyle.BundleName;
+            if (formatVersion >= 2)
+            {
+                if (!reader.TryReadInt32(out int styleValue))
+                {
+                    error = "清单缺少包体命名样式：" + reader.Error;
+                    return false;
+                }
+
+                outputNameStyle = (EFileNameStyle)styleValue;
+                if (!BundleFileNaming.IsDefined(outputNameStyle))
+                {
+                    error = "未知的包体命名样式 " + styleValue;
+                    return false;
+                }
             }
 
             if (!reader.TryReadInt32(out int assetCount) || assetCount < 0 || assetCount > reader.Remaining)
@@ -101,9 +121,21 @@ namespace NextAsset.Manifest
             var bundles = new BundleEntry[bundleCount];
             for (int i = 0; i < bundleCount; i++)
             {
-                if (!reader.TryReadString(out string bundleName)
-                    || !reader.TryReadString(out string fileHash)
-                    || !reader.TryReadInt64(out long fileSize)
+                if (!reader.TryReadString(out string bundleName) || !reader.TryReadString(out string fileHash))
+                {
+                    error = "包条目 " + i + " 读取失败：" + reader.Error;
+                    return false;
+                }
+
+                // v1 没有 CRC32 字段：补 0，下载侧据此退回按 FileHash 校验。
+                uint fileCrc = 0u;
+                if (formatVersion >= 2 && !reader.TryReadUInt32(out fileCrc))
+                {
+                    error = "包条目 " + i + " 的 CRC32 读取失败：" + reader.Error;
+                    return false;
+                }
+
+                if (!reader.TryReadInt64(out long fileSize)
                     || !ReadStringArray(reader, out string[] assetAddresses)
                     || !ReadStringArray(reader, out string[] tags))
                 {
@@ -111,7 +143,7 @@ namespace NextAsset.Manifest
                     return false;
                 }
 
-                bundles[i] = new BundleEntry(bundleName, fileHash, fileSize, assetAddresses, tags);
+                bundles[i] = new BundleEntry(bundleName, fileHash, fileCrc, fileSize, assetAddresses, tags);
             }
 
             for (int i = 0; i < assets.Length; i++)
@@ -133,7 +165,7 @@ namespace NextAsset.Manifest
                 }
             }
 
-            manifest = new PackageManifest(formatVersion, packageName, packageVersion, assets, bundles);
+            manifest = new PackageManifest(formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle);
             error = string.Empty;
             return true;
         }
