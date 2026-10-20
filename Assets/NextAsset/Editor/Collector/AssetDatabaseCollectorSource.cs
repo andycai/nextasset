@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using NextAsset.Editor.Build;
 using NextAsset.Utility;
 using UnityEditor;
+using UnityEngine;
 
 namespace NextAsset.Editor.Collector
 {
@@ -14,10 +16,13 @@ namespace NextAsset.Editor.Collector
     public sealed class AssetDatabaseCollectorSource : ICollectorAssetSource
     {
         private readonly string m_ProjectRoot;
+        private readonly AssetDependencyDatabase m_DependencyDatabase;
 
-        public AssetDatabaseCollectorSource(string projectRoot)
+        /// <summary>不传依赖库时每次实时查询 AssetDatabase，行为与旧实现完全一致。</summary>
+        public AssetDatabaseCollectorSource(string projectRoot, AssetDependencyDatabase dependencyDatabase = null)
         {
             m_ProjectRoot = projectRoot ?? string.Empty;
+            m_DependencyDatabase = dependencyDatabase;
         }
 
         public IReadOnlyList<string> FindAssets(string folderOrPattern)
@@ -53,6 +58,20 @@ namespace NextAsset.Editor.Collector
         }
 
         public IReadOnlyList<string> GetDependencies(string assetPath)
+        {
+            if (m_DependencyDatabase == null)
+            {
+                return QueryDependencies(assetPath);
+            }
+
+            return m_DependencyDatabase.GetDependencies(
+                assetPath,
+                path => AssetDependencyDatabase.ComputeKey(
+                    ResolvePath(path), EditorUserBuildSettings.activeBuildTarget.ToString(), Application.unityVersion),
+                QueryDependencies);
+        }
+
+        private IReadOnlyList<string> QueryDependencies(string assetPath)
         {
             var result = new List<string>();
             // 只取直接依赖：闭包展开由 DependencyCollector 递归完成，避免把传递依赖误记为直接依赖。

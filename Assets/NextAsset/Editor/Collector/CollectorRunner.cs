@@ -11,16 +11,40 @@ namespace NextAsset.Editor.Collector
         public ICollectorAssetSource Source { get; set; }
 
         public Func<string, IReadOnlyDictionary<string, string>> MappingFileLoader { get; set; }
+
+        /// <summary>是否校验资源路径里的 Unicode 格式控制字符；默认开启。</summary>
+        public bool EnableAssetPathValidation { get; set; } = true;
+
+        /// <summary>
+        /// 是否让被多个包共享的资源单独成包：与 YooAsset 的共享资源打包规则一致。
+        /// 关闭时共享资源只保留在首个包里，由其它包通过依赖下标引用。
+        /// </summary>
+        public bool PackSharedAssetsAlone { get; set; }
     }
 
     /// <summary>收集主流程：按组过滤、展开闭包、分包、求寻址键并做冲突检测；任一步失败即短路。</summary>
     public static class CollectorRunner
     {
-        public static CollectResult Run(CollectorConfig config, CollectorContext context)
+        /// <summary>
+        /// 按包收集：只处理指定收集包里的组。包名与运行时包名是同一个（YooAsset 语义），
+        /// 不传时使用首个收集包。
+        /// </summary>
+        public static CollectResult Run(CollectorConfig config, CollectorContext context, string packageName = null)
         {
             if (config == null)
             {
                 throw new ArgumentNullException(nameof(config));
+            }
+
+            CollectorPackage package = string.IsNullOrEmpty(packageName)
+                ? config.FirstPackage
+                : config.FindPackage(packageName);
+            if (package == null)
+            {
+                return Fail(
+                    new CollectResult(),
+                    ECollectFailure.InvalidGroup,
+                    "收集配置里没有名为 " + packageName + " 的收集包");
             }
 
             if (context == null)
@@ -43,7 +67,7 @@ namespace NextAsset.Editor.Collector
             var outOfScope = new List<string>();
             var bundleContent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-            IReadOnlyList<CollectGroup> groups = config.Groups;
+            IReadOnlyList<CollectGroup> groups = package.Groups;
             for (int g = 0; g < groups.Count; g++)
             {
                 CollectGroup group = groups[g];
@@ -234,7 +258,20 @@ namespace NextAsset.Editor.Collector
                 }
             }
 
-            ConsolidateSharedAssets(result);
+            if (context.EnableAssetPathValidation)
+            {
+                List<string> invalidPaths = AssetPathValidator.FindInvalid(assetOrder);
+                if (invalidPaths.Count > 0)
+                {
+                    return Fail(
+                        result,
+                        ECollectFailure.InvalidAssetPath,
+                        "资源路径含 Unicode 格式控制字符: " + string.Join(", ", invalidPaths));
+                }
+            }
+
+            ConsolidateSharedAssets(result, context.PackSharedAssetsAlone);
+            PropagateBundleTags(result, package);
 
             List<AddressConflict> conflicts = AddressConflictChecker.FindConflicts(pathToAddress);
             if (conflicts.Count > 0)
@@ -275,7 +312,7 @@ namespace NextAsset.Editor.Collector
         /// Unity 会以「assigned to more than one AssetBundle」拒绝整批构建。
         /// 这里按包名序保留第一个包、从其余包移除；被依赖方通过清单里的依赖包下标继续解析到它。
         /// </summary>
-        private static void ConsolidateSharedAssets(CollectResult result)
+        private static void ConsolidateSharedAssets(CollectResult result, bool packShareAlone)
         {
             var owners = new Dictionary<string, List<CollectedBundle>>(StringComparer.Ordinal);
             for (int i = 0; i < result.Bundles.Count; i++)
@@ -303,9 +340,34 @@ namespace NextAsset.Editor.Collector
                 }
 
                 pair.Value.Sort((left, right) => string.CompareOrdinal(left.BundleName, right.BundleName));
-                for (int i = 1; i < pair.Value.Count; i++)
+                if (packShareAlone)
                 {
-                    pair.Value[i].AssetPaths.Remove(pair.Key);
+                    // 共享资源单独成包：各包都不再持有它，改由依赖包下标引用这份独立包。
+                    for (int i = 0; i < pair.Value.Count; i++)
+                    {
+                        pair.Value[i].AssetPaths.Remove(pair.Key);
+                    }
+
+                    var shareBundle = new CollectedBundle(
+                        ShareBundleNameOf(pair.Key),
+                        new[] { pair.Key },
+                        Array.Empty<string>());
+                    if (!CollectorRule.IsValidBundleName(shareBundle.BundleName))
+                    {
+                        // 名字非法时退回「保留在首个包」的保守策略，不让构建因共享资源命名失败。
+                        pair.Value[0].AssetPaths.Add(pair.Key);
+                    }
+                    else
+                    {
+                        result.Bundles.Add(shareBundle);
+                    }
+                }
+                else
+                {
+                    for (int i = 1; i < pair.Value.Count; i++)
+                    {
+                        pair.Value[i].AssetPaths.Remove(pair.Key);
+                    }
                 }
 
                 shared.Add(pair.Key);
@@ -322,6 +384,146 @@ namespace NextAsset.Editor.Collector
                     result.Bundles.RemoveAt(i);
                 }
             }
+        }
+
+        /// <summary>
+        /// 标签沿依赖关系传染：主资源的标签先落到它所在的包，再落到它依赖的包。
+        /// 让「按标签拷贝首包」能命中被依赖的共享包，与 YooAsset 的 ProcessBundleTags 语义一致。
+        /// </summary>
+        private static void PropagateBundleTags(CollectResult result, CollectorPackage package)
+        {
+            var bundleByName = new Dictionary<string, CollectedBundle>(StringComparer.Ordinal);
+            for (int i = 0; i < result.Bundles.Count; i++)
+            {
+                bundleByName[result.Bundles[i].BundleName] = result.Bundles[i];
+            }
+
+            var tagsByBundle = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < package.Groups.Count; i++)
+            {
+                CollectGroup group = package.Groups[i];
+                if (group == null || !group.Enabled || group.Tags == null || group.Tags.Length == 0)
+                {
+                    continue;
+                }
+
+                for (int b = 0; b < result.Bundles.Count; b++)
+                {
+                    CollectedBundle bundle = result.Bundles[b];
+                    if (!BelongsToGroup(package, group, bundle))
+                    {
+                        continue;
+                    }
+
+                    AddTags(tagsByBundle, bundle.BundleName, group.Tags);
+                }
+            }
+
+            // 依赖闭包里出现、但组标签没覆盖到的包，从「主资源的标签」补齐。
+            for (int i = 0; i < result.Assets.Count; i++)
+            {
+                string path = result.Assets[i];
+                if (!result.TagsByPath.TryGetValue(path, out string[] assetTags) || assetTags.Length == 0)
+                {
+                    continue;
+                }
+
+                string owner = FindBundleNameOf(result, path);
+                if (owner != null)
+                {
+                    AddTags(tagsByBundle, owner, assetTags);
+                }
+
+                if (!result.DependenciesByPath.TryGetValue(path, out string[] dependencies) || dependencies == null)
+                {
+                    continue;
+                }
+
+                for (int d = 0; d < dependencies.Length; d++)
+                {
+                    string dependencyBundle = FindBundleNameOf(result, dependencies[d]);
+                    if (dependencyBundle != null && !string.Equals(dependencyBundle, owner, StringComparison.Ordinal))
+                    {
+                        AddTags(tagsByBundle, dependencyBundle, assetTags);
+                    }
+                }
+            }
+
+            foreach (KeyValuePair<string, SortedSet<string>> pair in tagsByBundle)
+            {
+                if (!bundleByName.TryGetValue(pair.Key, out CollectedBundle bundle))
+                {
+                    continue;
+                }
+
+                var merged = new SortedSet<string>(bundle.Tags, StringComparer.Ordinal);
+                merged.UnionWith(pair.Value);
+                bundle.Tags = new List<string>(merged).ToArray();
+            }
+        }
+
+        private static bool BelongsToGroup(CollectorPackage package, CollectGroup group, CollectedBundle bundle)
+        {
+            string root = CollectorRule.GetCollectRoot(group.CollectPath);
+            for (int i = 0; i < bundle.AssetPaths.Count; i++)
+            {
+                string path = bundle.AssetPaths[i];
+                if (string.IsNullOrEmpty(root) || path.StartsWith(root + "/", StringComparison.Ordinal) || string.Equals(path, root, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void AddTags(Dictionary<string, SortedSet<string>> tagsByBundle, string bundleName, string[] tags)
+        {
+            if (!tagsByBundle.TryGetValue(bundleName, out SortedSet<string> set))
+            {
+                set = new SortedSet<string>(StringComparer.Ordinal);
+                tagsByBundle[bundleName] = set;
+            }
+
+            for (int i = 0; i < tags.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(tags[i]))
+                {
+                    set.Add(tags[i]);
+                }
+            }
+        }
+
+        private static string FindBundleNameOf(CollectResult result, string assetPath)
+        {
+            for (int i = 0; i < result.Bundles.Count; i++)
+            {
+                if (result.Bundles[i].AssetPaths.Contains(assetPath))
+                {
+                    return result.Bundles[i].BundleName;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>共享资源独立包名：`share_&lt;资源文件名去扩展名&gt;`，冲突时追加序号。</summary>
+        private static string ShareBundleNameOf(string assetPath)
+        {
+            string fileName = assetPath;
+            int slash = fileName.LastIndexOf('/');
+            if (slash >= 0)
+            {
+                fileName = fileName.Substring(slash + 1);
+            }
+
+            int dot = fileName.LastIndexOf('.');
+            if (dot > 0)
+            {
+                fileName = fileName.Substring(0, dot);
+            }
+
+            return "share_" + fileName.Replace(' ', '_');
         }
 
         private static bool ListEquals(List<string> left, List<string> right)
