@@ -66,7 +66,7 @@ namespace NextAsset.BuildToolchain.Tests
                 BuildTarget = BuildTarget.StandaloneOSX,
                 Compression = EBundleCompression.LZ4,
                 CleanOutput = true,
-                CopyToStreamingAssets = false,
+                BundledCopyOption = EBundledCopyOption.None,
                 SimulateCacheDirectory = cacheDirectory ?? Path.Combine(NewTempDir(), "simulate"),
             };
         }
@@ -223,13 +223,16 @@ namespace NextAsset.BuildToolchain.Tests
             result.AddStage("收集", null, "测试");
 
             BuildReport report = BuildReport.Create(parameters, BuildPipelineCatalog.AssetBundleName, result);
-            string path = Path.Combine(outputDirectory, BuildRunner.ReportFileName);
+            string path = Path.Combine(
+                outputDirectory, PackageFileNaming.GetBuildReportFileName("core", "1.0.0"));
             BuildReport.Write(path, report);
 
             Assert.IsTrue(BuildReport.TryRead(path, out BuildReport loaded, out string error), error);
             Assert.AreEqual(report.BundleCount, loaded.BundleCount);
             Assert.AreEqual(report.AssetCount, loaded.AssetCount);
             Assert.AreEqual(report.TotalBundleBytes, loaded.TotalBundleBytes);
+            Assert.AreEqual("core", loaded.PackageName);
+            Assert.AreEqual("1.0.0", loaded.PackageVersion);
             CollectionAssert.AreEquivalent(
                 new[] { "Assets/A/a.png", "Assets/B/b.png", "Assets/Shared/s.mat" },
                 loaded.Assets.ConvertAll(asset => asset.ProjectPath).ToArray());
@@ -463,6 +466,210 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsFalse(CollectorAssetFilter.IsIgnoredExtension("Assets/A/Foo.png"));
             Assert.IsFalse(CollectorAssetFilter.IsPackableAsset("Assets/A/Foo.cs"));
             Assert.IsFalse(CollectorAssetFilter.IsPackableAsset("Library/Foo.png"));
+        }
+
+        // 命名样式必须与 YooAsset 的 EFileNameStyle 同算法：哈希名、包名、包名+哈希（哈希插在扩展名前）。
+        [Test]
+        public void BundleFileNaming_MatchesYooAssetStyles()
+        {
+            Assert.AreEqual("abcdef0123456789abcdef0123456789", BundleFileNaming.GetFileName(
+                EFileNameStyle.HashName, "ui/panel", "abcdef0123456789abcdef0123456789"));
+            // 哈希名保留原扩展名：内容哈希取代文件名，扩展名仍告诉引擎这是 AssetBundle。
+            Assert.AreEqual("abc.bundle", BundleFileNaming.GetFileName(
+                EFileNameStyle.HashName, "panel.bundle", "abc"));
+            Assert.AreEqual("package/panel", BundleFileNaming.GetFileName(
+                EFileNameStyle.BundleName, "package/panel", "abc"));
+            Assert.AreEqual("panel_abc.bundle", BundleFileNaming.GetFileName(
+                EFileNameStyle.BundleName_HashName, "panel.bundle", "abc"));
+            Assert.AreEqual("panel_abc", BundleFileNaming.GetFileName(
+                EFileNameStyle.BundleName_HashName, "panel", "abc"));
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => BundleFileNaming.GetFileName((EFileNameStyle)9, "panel", "abc"));
+        }
+
+        // 包级产物名一律带包名前缀，命名与 YooAsset 的 YooAssetConfiguration 一致。
+        [Test]
+        public void PackageFileNaming_PrefixesEveryArtifact()
+        {
+            Assert.AreEqual("core_1.0.0.bytes", PackageFileNaming.GetManifestBinaryFileName("core", "1.0.0"));
+            Assert.AreEqual("core_1.0.0.json", PackageFileNaming.GetManifestJsonFileName("core", "1.0.0"));
+            Assert.AreEqual("core_1.0.0.hash", PackageFileNaming.GetPackageHashFileName("core", "1.0.0"));
+            Assert.AreEqual("core.version", PackageFileNaming.GetPackageVersionFileName("core"));
+            Assert.AreEqual("core_1.0.0.report", PackageFileNaming.GetBuildReportFileName("core", "1.0.0"));
+            Assert.AreEqual("core_1.0.0.simulate.bytes", PackageFileNaming.GetSimulateManifestFileName("core", "1.0.0"));
+        }
+
+        // 目录结构：包根下分中间产物目录与版本交付目录。
+        [Test]
+        public void BuildPaths_SeparatePipelineAndPackageDirectories()
+        {
+            string root = Path.Combine(BuildPaths.ProjectRoot, "Bundles", "iOS", "core");
+            Assert.AreEqual(Path.Combine(root, BuildPaths.PipelineOutputFolderName), BuildPaths.GetPipelineOutputDirectory(root));
+            Assert.AreEqual(Path.Combine(root, "1.0.0"), BuildPaths.GetPackageOutputDirectory(root, "1.0.0"));
+            Assert.Throws<ArgumentException>(() => BuildPaths.GetPackageOutputDirectory(root, string.Empty));
+        }
+
+        // 清单 JSON 与二进制同源同字段：字段值逐项相等，且派生出的物理文件名符合命名样式。
+        [Test]
+        public void ManifestJson_MatchesBinaryManifest()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png")
+                .Add("Assets/B/b.png");
+            CollectResult collect = CollectorRunner.Run(
+                NewConfig(Group("a", "Assets/A", EBundlePackStrategy.WholeFolder)),
+                Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+
+            BuildOutput build = new BuildPipelineRunner().Run(collect, NewTempDir(), new StubBundleWriter());
+            Assert.IsTrue(build.Success, build.ErrorMessage);
+            PackageManifest manifest = ManifestWriter.BuildManifest(
+                collect, build, "core", "1.0.0", EFileNameStyle.BundleName_HashName);
+
+            string json = ManifestJsonSerializer.ToJson(manifest);
+            Assert.IsTrue(ManifestJsonSerializer.TryParse(json, out ManifestJson parsed, out string error), error);
+            Assert.AreEqual(manifest.FormatVersion, parsed.FormatVersion);
+            Assert.AreEqual(manifest.PackageName, parsed.PackageName);
+            Assert.AreEqual(manifest.PackageVersion, parsed.PackageVersion);
+            Assert.AreEqual("BundleName_HashName", parsed.OutputNameStyle);
+            Assert.AreEqual(manifest.Assets.Length, parsed.Assets.Length);
+            Assert.AreEqual(manifest.Bundles.Length, parsed.Bundles.Length);
+            for (int i = 0; i < manifest.Bundles.Length; i++)
+            {
+                Assert.AreEqual(manifest.Bundles[i].BundleName, parsed.Bundles[i].BundleName);
+                Assert.AreEqual(manifest.Bundles[i].FileHash, parsed.Bundles[i].FileHash);
+                Assert.AreEqual(manifest.Bundles[i].FileCrc, parsed.Bundles[i].FileCrc);
+                Assert.AreEqual(manifest.Bundles[i].FileSize, parsed.Bundles[i].FileSize);
+                Assert.AreEqual(
+                    BundleFileNaming.GetFileName(
+                        EFileNameStyle.BundleName_HashName,
+                        manifest.Bundles[i].BundleName,
+                        manifest.Bundles[i].FileHash),
+                    parsed.Bundles[i].FileName);
+            }
+        }
+
+        // v1 清单没有命名样式与 CRC32 字段：读取时按包名命名与 0 补齐，不得报错。
+        [Test]
+        public void ManifestDeserializer_ReadsLegacyV1()
+        {
+            var manifest = new PackageManifest(
+                PackageManifest.MinSupportedFormatVersion,
+                "core",
+                "1.0.0",
+                new[] { new AssetEntry("a", 0, "a.png", Array.Empty<int>()) },
+                new[] { new BundleEntry("a", "hash", 12L, new[] { "a" }, Array.Empty<string>()) });
+            byte[] v1 = WriteLegacyV1Bytes(manifest);
+
+            Assert.IsTrue(
+                ManifestDeserializer.TryRead(v1, ManifestReadOptions.Default, out PackageManifest loaded, out string error),
+                error);
+            Assert.AreEqual(1, loaded.FormatVersion);
+            Assert.AreEqual(EFileNameStyle.BundleName, loaded.OutputNameStyle);
+            Assert.AreEqual(0u, loaded.Bundles[0].FileCrc);
+            Assert.AreEqual("hash", loaded.Bundles[0].FileHash);
+            Assert.AreEqual(12L, loaded.Bundles[0].FileSize);
+        }
+
+        private static byte[] WriteLegacyV1Bytes(PackageManifest manifest)
+        {
+            var writer = new BufferWriter();
+            writer.WriteInt32(1);
+            writer.WriteString(manifest.PackageName);
+            writer.WriteString(manifest.PackageVersion);
+            writer.WriteInt32(manifest.Assets.Length);
+            for (int i = 0; i < manifest.Assets.Length; i++)
+            {
+                AssetEntry asset = manifest.Assets[i];
+                writer.WriteString(asset.Address);
+                writer.WriteInt32(asset.BundleIndex);
+                writer.WriteString(asset.AssetName);
+                writer.WriteInt32Array(asset.DependencyBundleIndices);
+            }
+
+            writer.WriteInt32(manifest.Bundles.Length);
+            for (int i = 0; i < manifest.Bundles.Length; i++)
+            {
+                BundleEntry bundle = manifest.Bundles[i];
+                writer.WriteString(bundle.BundleName);
+                writer.WriteString(bundle.FileHash);
+                writer.WriteInt64(bundle.FileSize);
+                writer.WriteInt32(0);
+                writer.WriteInt32(0);
+            }
+
+            return IntegrityCheck.Wrap(writer.ToArray());
+        }
+
+        // 多收集包：按包名只收集该包的组，包与包之间互不串味。
+        [Test]
+        public void CollectorPackages_CollectOnlySelectedPackage()
+        {
+            CollectorConfig config = NewConfig(Group("a", "Assets/A", EBundlePackStrategy.WholeFolder));
+            CollectorPackage second = config.AddPackage("dlc");
+            Assert.IsNotNull(second);
+            config.AddGroup(second, Group("b", "Assets/B", EBundlePackStrategy.WholeFolder));
+            Assert.AreEqual(2, config.Packages.Count);
+            Assert.IsNull(config.AddPackage("dlc"), "重名包必须拒绝");
+
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png")
+                .Add("Assets/B/b.png");
+            CollectResult core = CollectorRunner.Run(config, Context(source), "core");
+            Assert.IsTrue(core.Success, core.ErrorMessage);
+            CollectionAssert.AreEqual(new[] { "Assets/A/a.png" }, core.Assets);
+
+            CollectResult dlc = CollectorRunner.Run(config, Context(source), "dlc");
+            Assert.IsTrue(dlc.Success, dlc.ErrorMessage);
+            CollectionAssert.AreEqual(new[] { "Assets/B/b.png" }, dlc.Assets);
+
+            CollectResult missing = CollectorRunner.Run(config, Context(source), "nope");
+            Assert.IsFalse(missing.Success);
+            StringAssert.Contains("nope", missing.ErrorMessage);
+        }
+
+        // 组标签必须传染到依赖包：否则「按标签拷贝首包」会漏掉被依赖的共享包。
+        [Test]
+        public void GroupTags_PropagateToDependencyBundles()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png", 10L, "Assets/Shared/s.mat")
+                .Add("Assets/Shared/s.mat", 20L);
+            CollectGroup group = Group("a", "Assets/A", EBundlePackStrategy.WholeFolder);
+            group.Tags = new[] { "first" };
+            CollectResult collect = CollectorRunner.Run(NewConfig(group), Context(source));
+
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                CollectionAssert.Contains(collect.Bundles[i].Tags, "first", collect.Bundles[i].BundleName);
+            }
+        }
+
+        // 首包拷贝五档：None 不拷贝、按标签只挑命中包、Clear 档先清空。
+        [Test]
+        public void BundledCopyOptions_ParseAndMatchTags()
+        {
+            Assert.IsTrue(BundledCopyOptions.ShouldClear(EBundledCopyOption.ClearAndCopyByTags));
+            Assert.IsFalse(BundledCopyOptions.ShouldClear(EBundledCopyOption.OnlyCopyAll));
+            Assert.IsTrue(BundledCopyOptions.IsByTags(EBundledCopyOption.OnlyCopyByTags));
+            Assert.IsFalse(BundledCopyOptions.IsByTags(EBundledCopyOption.ClearAndCopyAll));
+            CollectionAssert.AreEqual(new[] { "a", "b" }, BundledCopyOptions.ParseTags(" a ; b ; "));
+            Assert.IsEmpty(BundledCopyOptions.ParseTags(null));
+            Assert.IsTrue(BundledCopyOptions.HasAnyTag(new[] { "x", "first" }, new[] { "first" }));
+            Assert.IsFalse(BundledCopyOptions.HasAnyTag(new[] { "x" }, new[] { "first" }));
+            Assert.IsFalse(BundledCopyOptions.HasAnyTag(new[] { "first" }, Array.Empty<string>()));
+        }
+
+        // 资源路径里的 Unicode 格式控制字符会让寻址键与远端文件名悄悄分叉，构建期必须拦住。
+        [Test]
+        public void AssetPathValidator_RejectsFormatCharacters()
+        {
+            Assert.IsFalse(AssetPathValidator.TryFindFormatCharacter("Assets/A/a.png", out _));
+            Assert.IsTrue(AssetPathValidator.TryFindFormatCharacter("Assets/A/a\u200B.png", out string escaped));
+            StringAssert.Contains("U+200B", escaped);
+            List<string> invalid = AssetPathValidator.FindInvalid(new[] { "Assets/A/ok.png", "Assets/A/b\u200B.png" });
+            Assert.AreEqual(1, invalid.Count);
         }
 
         private sealed class ShortBundleWriter : IBundlePayloadWriter

@@ -62,8 +62,8 @@ namespace NextAsset.Download.Smoke
 
             var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
             {
-                { "/" + PackageName + "/version", Encoding.UTF8.GetBytes("1.2.3\n") },
-                { "/" + PackageName + "/1.2.3/manifest", ManifestSerializer.ToBytes(m_Manifest) },
+                { "/" + PackageName + ".version", Encoding.UTF8.GetBytes("1.2.3\n") },
+                { "/" + PackageName + "_1.2.3.bytes", ManifestSerializer.ToBytes(m_Manifest) },
                 { "/bundle-main", m_Content },
             };
             m_Server = new LocalHttpServer(files);
@@ -120,15 +120,15 @@ namespace NextAsset.Download.Smoke
             Assert.IsTrue(updateOperation.IsSucceeded, updateOperation.Error);
             Assert.IsNotNull(updateOperation.Manifest);
             Assert.AreEqual("1.2.3", updateOperation.Manifest.PackageVersion);
-            Assert.IsTrue(m_Writable.Exists(UpdateManifestOperation.ManifestFilePath), "清单校验通过后应落地");
+            Assert.IsTrue(m_Writable.Exists(updateOperation.ManifestFilePath), "清单校验通过后应落地");
 
-            byte[] manifestOnDisk = m_Writable.ReadAllBytes(UpdateManifestOperation.ManifestFilePath).Value;
+            byte[] manifestOnDisk = m_Writable.ReadAllBytes(updateOperation.ManifestFilePath).Value;
             var failingOperation = new UpdateManifestOperation(m_Service, "9.9.9", backend, m_Writable);
             failingOperation.Begin();
             yield return RunUntilDone(failingOperation, failingOperation.Tick);
             Assert.IsFalse(failingOperation.IsSucceeded, "缺失版本的清单请求必须失败");
             Assert.IsNotEmpty(failingOperation.Error);
-            CollectionAssert.AreEqual(manifestOnDisk, m_Writable.ReadAllBytes(UpdateManifestOperation.ManifestFilePath).Value, "失败时不得改写本地清单");
+            CollectionAssert.AreEqual(manifestOnDisk, m_Writable.ReadAllBytes(updateOperation.ManifestFilePath).Value, "失败时不得改写本地清单");
 
             DownloaderOperation downloader = DownloaderOperation.FromTags(
                 updateOperation.Manifest,

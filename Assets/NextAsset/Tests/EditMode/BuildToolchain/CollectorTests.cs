@@ -224,12 +224,11 @@ namespace NextAsset.BuildToolchain.Tests
             for (int i = 0; i < build.Bundles.Count; i++)
             {
                 Assert.IsTrue(File.Exists(build.Bundles[i].FilePath), build.Bundles[i].FilePath);
-                string hashPath = Path.Combine(
-                    outputDirectory, ManifestWriter.SanitizeFileName(build.Bundles[i].BundleName) + ManifestWriter.HashExtension);
-                Assert.IsTrue(File.Exists(hashPath), hashPath);
             }
 
-            string manifestPath = Path.Combine(outputDirectory, ManifestWriter.ManifestFileName);
+            // 逐包哈希不再单独落盘：它只在清单的包条目里；盘上只有包级清单哈希。
+            string manifestPath = Path.Combine(
+                outputDirectory, PackageFileNaming.GetManifestBinaryFileName("com.nextasset.test", "2.3.4"));
             Assert.IsTrue(File.Exists(manifestPath));
             byte[] manifestBytes = File.ReadAllBytes(manifestPath);
             Assert.IsTrue(
@@ -238,9 +237,18 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.AreEqual("com.nextasset.test", manifest.PackageName);
             Assert.AreEqual(2, manifest.Bundles.Length);
 
+            Assert.IsTrue(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetManifestJsonFileName("com.nextasset.test", "2.3.4"))));
+            Assert.IsTrue(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetPackageHashFileName("com.nextasset.test", "2.3.4"))));
+            Assert.IsFalse(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetManifestBinaryFileName("com.nextasset.test", "2.3.4") + ".hash")));
+
             Assert.AreEqual(
                 EFileReadStatus.Found,
-                PackageVersionFile.TryReadVersion(Path.Combine(outputDirectory, ManifestWriter.VersionFileName), out string version));
+                PackageVersionFile.TryReadVersion(
+                    Path.Combine(outputDirectory, PackageFileNaming.GetPackageVersionFileName("com.nextasset.test")),
+                    out string version));
             Assert.AreEqual("2.3.4", version);
         }
 
@@ -270,23 +278,23 @@ namespace NextAsset.BuildToolchain.Tests
 
             Assert.IsTrue(run.Success, run.ErrorMessage);
             Assert.AreEqual(3, run.Build.Bundles.Count);
-            Assert.IsTrue(File.Exists(Path.Combine(outputDirectory, ManifestWriter.ManifestFileName)));
-            Assert.IsTrue(File.Exists(Path.Combine(outputDirectory, ManifestWriter.VersionFileName)));
+            Assert.IsTrue(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetManifestBinaryFileName("core", "1.0.0"))));
+            Assert.IsTrue(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetPackageVersionFileName("core"))));
             Assert.IsTrue(File.Exists(run.RedundancyReportPath), run.RedundancyReportPath);
             Assert.IsTrue(File.Exists(run.CriticalBudgetReportPath), run.CriticalBudgetReportPath);
 
             for (int i = 0; i < run.Build.Bundles.Count; i++)
             {
                 Assert.IsTrue(File.Exists(run.Build.Bundles[i].FilePath), run.Build.Bundles[i].FilePath);
-                Assert.IsTrue(File.Exists(Path.Combine(
-                    outputDirectory,
-                    ManifestWriter.SanitizeFileName(run.Build.Bundles[i].BundleName) + ManifestWriter.HashExtension)));
             }
 
             StringAssert.Contains("Assets/Full/shared.mat", File.ReadAllText(run.RedundancyReportPath));
             Assert.IsTrue(
                 ManifestDeserializer.TryRead(
-                    File.ReadAllBytes(Path.Combine(outputDirectory, ManifestWriter.ManifestFileName)),
+                    File.ReadAllBytes(Path.Combine(
+                        outputDirectory, PackageFileNaming.GetManifestBinaryFileName("core", "1.0.0"))),
                     ManifestReadOptions.Default,
                     out PackageManifest manifest,
                     out string error),
@@ -312,7 +320,8 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.AreEqual(0, Directory.GetFiles(outputDirectory).Length);
             Assert.Throws<InvalidOperationException>(
                 () => ManifestWriter.WriteRuntimeArtifacts(result, build, outputDirectory, "com.nextasset.test", "1.0.0"));
-            Assert.IsFalse(File.Exists(Path.Combine(outputDirectory, ManifestWriter.ManifestFileName)));
+            Assert.IsFalse(File.Exists(Path.Combine(
+                outputDirectory, PackageFileNaming.GetManifestBinaryFileName("com.nextasset.test", "1.0.0"))));
         }
 
         // AC-14 / REQ-1：忽略规则命中的资源不出现在任何包与清单中。
