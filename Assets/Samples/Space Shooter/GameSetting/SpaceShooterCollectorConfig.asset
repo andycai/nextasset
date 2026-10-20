@@ -12,69 +12,80 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9b86467a7cf3645c9b5d09756511d20c, type: 3}
   m_Name: SpaceShooterCollectorConfig
   m_EditorClassIdentifier: 
-  m_Groups:
-  - Name: battle_effect
+  m_Packages:
+  - Name: DefaultPackage
+    Description: 
     Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/Effect
-    PackStrategy: 0
-    AddressRule: 3
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: battle_entity
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/Entity
-    PackStrategy: 0
-    AddressRule: 3
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: battle_audio
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/Audio
-    PackStrategy: 0
-    AddressRule: 3
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: scene
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/Scene
-    PackStrategy: 0
-    AddressRule: 3
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: ui_panel
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/UIPanel
-    PackStrategy: 0
-    AddressRule: 3
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: shader
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/Shader
-    PackStrategy: 0
-    AddressRule: 0
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
-  - Name: shader_variants
-    Enabled: 1
-    CollectPath: Assets/Samples/Space Shooter/GameRes/ShaderVariants
-    PackStrategy: 0
-    AddressRule: 0
-    AddressPrefix: 
-    MappingFilePath: 
-    IgnorePatterns: []
-    Tags: []
+    Groups:
+    - Name: battle_effect
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/Effect
+      PackStrategy: 0
+      AddressRule: 3
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: battle_entity
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/Entity
+      PackStrategy: 0
+      AddressRule: 3
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: battle_audio
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/Audio
+      PackStrategy: 0
+      AddressRule: 3
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: scene
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/Scene
+      PackStrategy: 0
+      AddressRule: 3
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: ui_panel
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/UIPanel
+      PackStrategy: 0
+      AddressRule: 3
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: shader
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/Shader
+      PackStrategy: 0
+      AddressRule: 0
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
+    - Name: shader_variants
+      Description: 
+      Enabled: 1
+      CollectPath: Assets/Samples/Space Shooter/GameRes/ShaderVariants
+      PackStrategy: 0
+      AddressRule: 0
+      AddressPrefix: 
+      MappingFilePath: 
+      IgnorePatterns: []
+      Tags: []
   m_CriticalTag: critical
   m_CriticalBudgetThreshold: 0.5

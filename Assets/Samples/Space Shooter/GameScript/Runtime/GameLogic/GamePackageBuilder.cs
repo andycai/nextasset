@@ -51,7 +51,7 @@ public static class GamePackageBuilder
         package = null;
         error = string.Empty;
         FileAccessSet set = FileAccessFactory.Create(EFileAccessMode.Offline, packageName);
-        if (!TryReadBuiltinManifest(set.ReadOnly, out PackageManifest manifest, out error))
+        if (!TryReadBuiltinManifest(set.ReadOnly, packageName, out PackageManifest manifest, out error))
         {
             return false;
         }
@@ -72,15 +72,22 @@ public static class GamePackageBuilder
             packageName, EPackageMode.Online, manifest, set.ReadOnly, set.Writable, null, LoadingSettings.Default);
     }
 
-    private static bool TryReadBuiltinManifest(IFileAccess access, out PackageManifest manifest, out string error)
+    /// <summary>
+    /// 读内置清单：先读 `{包名}.version` 拿到版本号，再读 `{包名}_{版本}.bytes`。
+    /// 版本记录缺失时回落到示例自带的固定版本号，兼容只有一份手写清单的旧样例目录。
+    /// </summary>
+    private static bool TryReadBuiltinManifest(IFileAccess access, string packageName, out PackageManifest manifest, out string error)
     {
         manifest = null;
-        FileAccessResult<byte[]> read = access.ReadAllBytes("manifest.bytes");
-        if (!read.Success)
+        string version = PackageVersion;
+        FileAccessResult<byte[]> versionRead = access.ReadAllBytes(PackageFileNaming.GetPackageVersionFileName(packageName));
+        if (versionRead.Success && versionRead.Value != null && versionRead.Value.Length > 0)
         {
-            read = access.ReadAllBytes("manifest");
+            version = System.Text.Encoding.UTF8.GetString(versionRead.Value).Trim();
         }
 
+        FileAccessResult<byte[]> read = access.ReadAllBytes(
+            PackageFileNaming.GetManifestBinaryFileName(packageName, version));
         if (!read.Success)
         {
             error = "内置清单缺失: " + read.Error;
