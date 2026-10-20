@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using NextAsset.Editor.Build;
+using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
 
@@ -51,7 +52,7 @@ namespace NextAsset.Editor
             if (m_Report == null)
             {
                 EditorGUILayout.HelpBox(
-                    "尚未载入构建报告。先执行一次构建，或导入输出目录下的 " + BuildRunner.ReportFileName + "。",
+                    "尚未载入构建报告。先执行一次构建，或导入交付目录下的 <包名>_<版本>.report。",
                     MessageType.Info);
                 return;
             }
@@ -123,8 +124,16 @@ namespace NextAsset.Editor
             EditorGuiKit.Section("构建概要");
             Row("包名", m_Report.PackageName);
             Row("包版本", m_Report.PackageVersion);
+            if (!string.IsNullOrEmpty(m_Report.PackageNote))
+            {
+                Row("包备注", m_Report.PackageNote);
+            }
+
             Row("构建管线", m_Report.Pipeline);
             Row("目标平台", m_Report.BuildTarget);
+            Row("Unity 版本", m_Report.UnityVersion);
+            Row("命名样式", m_Report.FileNameStyle);
+            Row("压缩方式", m_Report.Compression);
             Row("构建时间", m_Report.BuildTimeUtc);
             Row("构建耗时", EditorGuiKit.FormatSeconds(m_Report.BuildSeconds));
             Row("资源总数", m_Report.AssetCount.ToString());
@@ -144,7 +153,7 @@ namespace NextAsset.Editor
         private void DrawBundles()
         {
             EditorGuiKit.Section("资源包（" + m_Report.Bundles.Count + "）");
-            DrawHeader(new[] { "包名", "大小", "资源数", "哈希", "标签" }, new[] { 0f, 80f, 56f, 96f, 120f });
+            DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
             int shown = 0;
             for (int i = 0; i < m_Report.Bundles.Count; i++)
             {
@@ -159,10 +168,12 @@ namespace NextAsset.Editor
                 {
                     EditorGUILayout.SelectableLabel(
                         bundle.BundleName, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+                    EditorGUILayout.SelectableLabel(
+                        bundle.FileName, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
                     EditorGUILayout.LabelField(EditorGuiKit.FormatBytes(bundle.Size), GUILayout.Width(80f));
                     EditorGUILayout.LabelField(bundle.AssetCount.ToString(), GUILayout.Width(56f));
-                    EditorGUILayout.LabelField(bundle.FileHash, EditorStyles.miniLabel, GUILayout.Width(96f));
-                    EditorGUILayout.LabelField(bundle.Tags, EditorStyles.miniLabel, GUILayout.Width(120f));
+                    EditorGUILayout.LabelField(bundle.FileCrc.ToString("x8"), EditorStyles.miniLabel, GUILayout.Width(76f));
+                    EditorGUILayout.LabelField(bundle.Tags, EditorStyles.miniLabel, GUILayout.Width(100f));
                 }
             }
 
@@ -280,16 +291,42 @@ namespace NextAsset.Editor
                 return;
             }
 
-            string path = Path.Combine(settings.ResolveOutputDirectory(), BuildRunner.ReportFileName);
-            if (File.Exists(path))
+            // 报告名带包名与版本，无法拼出固定路径：在构建输出根下按修改时间取最新一份。
+            string reportPath = FindLatestReport();
+            if (!string.IsNullOrEmpty(reportPath))
             {
-                LoadReport(path);
+                LoadReport(reportPath);
             }
             else
             {
                 m_Report = null;
                 m_ReportPath = string.Empty;
             }
+        }
+
+        /// <summary>在构建输出根下找最近写出的构建报告；没有构建产物时返回空串。</summary>
+        private static string FindLatestReport()
+        {
+            string root = Path.Combine(BuildPaths.ProjectRoot, BuildPaths.OutputRootName);
+            if (!Directory.Exists(root))
+            {
+                return string.Empty;
+            }
+
+            string best = string.Empty;
+            DateTime bestTime = DateTime.MinValue;
+            string[] files = Directory.GetFiles(root, "*" + PackageFileNaming.BuildReportExtension, SearchOption.AllDirectories);
+            for (int i = 0; i < files.Length; i++)
+            {
+                DateTime time = File.GetLastWriteTimeUtc(files[i]);
+                if (time > bestTime)
+                {
+                    bestTime = time;
+                    best = files[i];
+                }
+            }
+
+            return best;
         }
 
         private void LoadReport(string path)
@@ -306,7 +343,7 @@ namespace NextAsset.Editor
 
         private void ImportReport()
         {
-            string path = EditorUtility.OpenFilePanel("导入构建报告", BuildPaths.ProjectRoot, "json");
+            string path = EditorUtility.OpenFilePanel("导入构建报告", BuildPaths.ProjectRoot, "report");
             if (!string.IsNullOrEmpty(path))
             {
                 LoadReport(path);

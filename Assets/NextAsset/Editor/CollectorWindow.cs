@@ -25,6 +25,7 @@ namespace NextAsset.Editor
         private readonly Dictionary<CollectGroup, string> m_IgnoreText = new Dictionary<CollectGroup, string>();
         private readonly Dictionary<CollectGroup, string> m_TagsText = new Dictionary<CollectGroup, string>();
         private Vector2 m_Scroll;
+        private int m_PackageIndex;
         private CollectorConfig m_Config;
         private CollectResult m_Preview;
         private string m_Status = string.Empty;
@@ -50,8 +51,10 @@ namespace NextAsset.Editor
                 return;
             }
 
-            DrawGroups(m_Config);
-            DrawActions(m_Config);
+            DrawPackages(m_Config);
+            CollectorPackage current = CurrentPackage(m_Config);
+            DrawGroups(m_Config, current);
+            DrawActions(m_Config, current);
             DrawPreview();
             EditorGUILayout.EndScrollView();
         }
@@ -98,11 +101,117 @@ namespace NextAsset.Editor
             }
         }
 
-        private void DrawGroups(CollectorConfig config)
+        /// <summary>
+        /// 收集包列表：包名就是构建与运行期的包名，选中哪个包，下面的组列表就属于哪个包。
+        /// 与 YooAsset 的 BundleCollectorWindow 一致，包是分组之上的命名容器。
+        /// </summary>
+        private void DrawPackages(CollectorConfig config)
         {
-            IReadOnlyList<CollectGroup> groups = config.Groups;
+            EditorGuiKit.Section("收集包（" + config.Packages.Count + "）");
+            if (m_PackageIndex >= config.Packages.Count)
+            {
+                m_PackageIndex = Mathf.Max(0, config.Packages.Count - 1);
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                for (int i = 0; i < config.Packages.Count; i++)
+                {
+                    CollectorPackage package = config.Packages[i];
+                    bool selected = i == m_PackageIndex;
+                    if (GUILayout.Toggle(
+                            selected, package.Name, EditorStyles.miniButton, GUILayout.MinWidth(72f)) && !selected)
+                    {
+                        m_PackageIndex = i;
+                    }
+                }
+
+                if (GUILayout.Button("+", EditorStyles.miniButton, GUILayout.Width(24f)))
+                {
+                    string name = "package" + (config.Packages.Count + 1);
+                    if (config.FindPackage(name) != null)
+                    {
+                        name = name + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 4);
+                    }
+                    if (config.AddPackage(name) != null)
+                    {
+                        m_PackageIndex = config.Packages.Count - 1;
+                        m_Expanded.Clear();
+                        MarkDirty(config, "已添加收集包 " + name);
+                    }
+                }
+
+                using (new EditorGUI.DisabledScope(config.Packages.Count <= 1))
+                {
+                    if (GUILayout.Button("-", EditorStyles.miniButton, GUILayout.Width(24f)))
+                    {
+                        string removed = config.Packages[m_PackageIndex].Name;
+                        if (config.RemovePackageAt(m_PackageIndex))
+                        {
+                            m_PackageIndex = Mathf.Max(0, m_PackageIndex - 1);
+                            m_Expanded.Clear();
+                            MarkDirty(config, "已删除收集包 " + removed);
+                        }
+                    }
+                }
+            }
+
+            CollectorPackage current = CurrentPackage(config);
+            if (current == null)
+            {
+                return;
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                string renamed = EditorGUILayout.TextField("包名", current.Name);
+                if (!string.Equals(renamed, current.Name, StringComparison.Ordinal))
+                {
+                    // 包名必须唯一：重名时拒绝写入并给出提示，而不是静默生成两个同名包。
+                    CollectorPackage existing = config.FindPackage(renamed);
+                    if (string.IsNullOrEmpty(renamed) || (existing != null && !ReferenceEquals(existing, current)))
+                    {
+                        m_Status = "包名不得为空或与已有包重名: " + renamed;
+                    }
+                    else
+                    {
+                        current.Name = renamed;
+                        MarkDirty(config, "包名改为 " + renamed);
+                    }
+                }
+
+                current.Enabled = EditorGUILayout.ToggleLeft("启用", current.Enabled, GUILayout.Width(56f));
+            }
+
+            current.Description = EditorGUILayout.TextField("包备注", current.Description);
+            EditorGuiKit.Hint("包名同时是构建产物前缀与运行期包名；构建窗口按包名选择要构建的包。");
+        }
+
+        private CollectorPackage CurrentPackage(CollectorConfig config)
+        {
+            if (config == null || config.Packages.Count == 0)
+            {
+                return null;
+            }
+
+            if (m_PackageIndex < 0 || m_PackageIndex >= config.Packages.Count)
+            {
+                m_PackageIndex = 0;
+            }
+
+            return config.Packages[m_PackageIndex];
+        }
+
+        private void DrawGroups(CollectorConfig config, CollectorPackage package)
+        {
+            if (package == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<CollectGroup> groups = package.Groups;
             EnsureExpanded(groups.Count);
-            EditorGuiKit.Section("收集组（" + groups.Count + "）");
+            EditorGuiKit.Section("包 " + package.Name + " 的收集组（" + groups.Count + "）");
 
             int removeIndex = -1;
             int moveFrom = -1;
@@ -211,17 +320,20 @@ namespace NextAsset.Editor
             }
         }
 
-        private void DrawActions(CollectorConfig config)
+        private void DrawActions(CollectorConfig config, CollectorPackage package)
         {
             EditorGuiKit.Section("操作");
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("添加收集组"))
+                using (new EditorGUI.DisabledScope(package == null))
                 {
-                    config.AddGroup("group" + (config.Groups.Count + 1));
-                    EnsureExpanded(config.Groups.Count);
-                    m_Expanded[m_Expanded.Count - 1] = true;
-                    MarkDirty(config, "已添加收集组");
+                    if (GUILayout.Button("添加收集组"))
+                    {
+                        config.AddGroup(package, "group" + (package.Groups.Count + 1));
+                        EnsureExpanded(package.Groups.Count);
+                        m_Expanded[m_Expanded.Count - 1] = true;
+                        MarkDirty(config, "已添加收集组");
+                    }
                 }
 
                 if (GUILayout.Button("保存"))
@@ -231,7 +343,7 @@ namespace NextAsset.Editor
 
                 if (GUILayout.Button("收集预览"))
                 {
-                    Preview(config);
+                    Preview(config, package);
                 }
 
                 if (GUILayout.Button("设为构建配置"))
@@ -269,8 +381,9 @@ namespace NextAsset.Editor
             for (int i = 0; i < shown; i++)
             {
                 CollectedBundle bundle = m_Preview.Bundles[i];
+                string tags = bundle.Tags.Length > 0 ? "  [" + string.Join(",", bundle.Tags) + "]" : string.Empty;
                 EditorGUILayout.LabelField(
-                    "  " + bundle.BundleName + "（" + bundle.AssetPaths.Count + " 个资源）", EditorStyles.miniLabel);
+                    "  " + bundle.BundleName + "（" + bundle.AssetPaths.Count + " 个资源）" + tags, EditorStyles.miniLabel);
             }
 
             if (m_Preview.Bundles.Count > shown)
@@ -325,7 +438,7 @@ namespace NextAsset.Editor
             m_Status = "已保存 " + AssetDatabase.GetAssetPath(config);
         }
 
-        private void Preview(CollectorConfig config)
+        private void Preview(CollectorConfig config, CollectorPackage package)
         {
             try
             {
@@ -334,7 +447,7 @@ namespace NextAsset.Editor
                     Source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot),
                     MappingFileLoader = path => CollectorMappingFile.Load(BuildPaths.ProjectRoot, path),
                 };
-                m_Preview = CollectorRunner.Run(config, context);
+                m_Preview = CollectorRunner.Run(config, context, package != null ? package.Name : null);
                 m_Status = m_Preview.Success
                     ? "收集预览: " + m_Preview.Bundles.Count + " 个包 / " + m_Preview.Assets.Count + " 个资源"
                     : "收集失败: " + m_Preview.ErrorMessage;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using NextAsset.Editor.Build;
 using NextAsset.Editor.Collector;
+using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
 
@@ -74,9 +75,42 @@ namespace NextAsset.Editor
             {
                 EditorGUILayout.HelpBox("未选择 CollectorConfig：可先打开 NextAsset/Collector Window 创建并配置收集组。", MessageType.Info);
             }
+            else
+            {
+                // 包名就是收集包名：从配置里的包列表选，避免手打出一个不存在的包。
+                // 包名就是收集包名：从配置里的包列表选，避免手打出一个不存在的包。
+                // 设置里的包名不在列表时直接对齐到首项，否则界面显示的包与实际要构建的包会不一致。
+                IReadOnlyList<CollectorPackage> packages = m_Settings.CollectorConfig.Packages;
+                var names = new string[packages.Count];
+                int selected = -1;
+                for (int i = 0; i < packages.Count; i++)
+                {
+                    names[i] = packages[i].Name;
+                    if (string.Equals(packages[i].Name, m_Settings.PackageName, StringComparison.Ordinal))
+                    {
+                        selected = i;
+                    }
+                }
+
+                if (selected < 0)
+                {
+                    selected = 0;
+                    if (names.Length > 0)
+                    {
+                        m_Settings.PackageName = names[0];
+                    }
+                }
+
+                int index = EditorGUILayout.Popup("收集包", selected, names);
+                if (index != selected && index >= 0 && index < names.Length)
+                {
+                    m_Settings.PackageName = names[index];
+                }
+            }
 
             m_Settings.PackageName = EditorGUILayout.TextField("包名", m_Settings.PackageName);
             m_Settings.PackageVersion = EditorGUILayout.TextField("包版本", m_Settings.PackageVersion);
+            m_Settings.Note = EditorGUILayout.TextField("包备注", m_Settings.Note);
 
             int pipelineIndex = IndexOfPipeline(m_Settings.PipelineName);
             pipelineIndex = EditorGUILayout.Popup("构建管线", pipelineIndex, ToDisplayNames(BuildPipelineCatalog.Names));
@@ -102,8 +136,29 @@ namespace NextAsset.Editor
             }
 
             m_Settings.Compression = (EBundleCompression)EditorGUILayout.EnumPopup("压缩方式", m_Settings.Compression);
+            m_Settings.FileNameStyle = (EFileNameStyle)EditorGUILayout.EnumPopup("包体命名", m_Settings.FileNameStyle);
+            EditorGuiKit.Hint("包名：AB 文件名即包名；包名+哈希：内容变化换文件名，适合 CDN；哈希名：只用内容哈希。");
             m_Settings.CleanOutput = EditorGUILayout.Toggle("构建前清空输出", m_Settings.CleanOutput);
-            m_Settings.CopyToStreamingAssets = EditorGUILayout.Toggle("拷贝到内置目录", m_Settings.CopyToStreamingAssets);
+            m_Settings.ClearBuildCache = EditorGUILayout.Toggle("清空构建缓存", m_Settings.ClearBuildCache);
+            EditorGuiKit.Hint("关闭时复用 OutputCache 做增量构建；开启时整包重建。");
+            m_Settings.BundledCopyOption = (EBundledCopyOption)EditorGUILayout.EnumPopup(
+                "首包拷贝", m_Settings.BundledCopyOption);
+            if (BundledCopyOptions.IsByTags(m_Settings.BundledCopyOption))
+            {
+                m_Settings.BundledCopyTags = EditorGUILayout.TextField("拷贝标签", m_Settings.BundledCopyTags);
+                EditorGuiKit.Hint("分号分隔，命中任一标签的包会被拷贝到内置目录。");
+            }
+
+            m_Settings.VerifyBuildResult = EditorGUILayout.Toggle("校验构建结果", m_Settings.VerifyBuildResult);
+            m_Settings.UseAssetDependencyDB = EditorGUILayout.Toggle("依赖缓存库", m_Settings.UseAssetDependencyDB);
+            m_Settings.PackSharedAssetsAlone = EditorGUILayout.Toggle("共享资源独立成包", m_Settings.PackSharedAssetsAlone);
+
+            IReadOnlyList<string> bundleEncryptors = EncryptionCatalog.BundleEncryptorNames;
+            m_Settings.BundleEncryptorName = SelectFrom(
+                "包体加密", bundleEncryptors, m_Settings.BundleEncryptorName);
+            IReadOnlyList<string> manifestEncryptors = EncryptionCatalog.ManifestEncryptorNames;
+            m_Settings.ManifestEncryptorName = SelectFrom(
+                "清单加密", manifestEncryptors, m_Settings.ManifestEncryptorName);
 
             if (EditorGUI.EndChangeCheck())
             {
@@ -113,11 +168,34 @@ namespace NextAsset.Editor
             EditorGuiKit.Hint("目标平台: " + EditorUserBuildSettings.activeBuildTarget
                 + "（随 Build Settings 切换，构建前请确认）");
             EditorGuiKit.Hint("输出目录必须位于工程内；工程外的目录会被清理安全边界拒绝，避免误删。");
-            EditorGuiKit.PathRow("实际输出", m_Settings.ResolveOutputDirectory());
+            EditorGuiKit.PathRow("包根目录", m_Settings.ResolveOutputDirectory());
+            EditorGuiKit.Hint("包根下 OutputCache 放引擎中间产物，<版本> 目录放交付产物。");
             if (m_Settings.CopyToStreamingAssets)
             {
                 EditorGuiKit.PathRow("内置目录", m_Settings.ResolveStreamingAssetsDirectory());
             }
+        }
+
+        /// <summary>在候选列表里按名称选中一项；当前值不在列表里时回落到首项。</summary>
+        private static string SelectFrom(string label, IReadOnlyList<string> names, string current)
+        {
+            if (names == null || names.Count == 0)
+            {
+                return current;
+            }
+
+            int index = 0;
+            var array = new string[names.Count];
+            for (int i = 0; i < names.Count; i++)
+            {
+                array[i] = names[i];
+                if (string.Equals(names[i], current, System.StringComparison.Ordinal))
+                {
+                    index = i;
+                }
+            }
+
+            return array[EditorGUILayout.Popup(label, index, array)];
         }
 
         private void DrawActions()
