@@ -40,7 +40,8 @@ unity command test run --mode playmode --filter_type assembly --filter Teris3D.P
 
 ## 重新生成资产
 
-材质、Prefab 与场景由脚本生成，改动布局后重跑（需先退出 Play Mode）：
+材质、Prefab 与场景由脚本生成。材质就地更新，场景会整体重建（对象 fileID 每次重写都会变化），
+所以只在改了布局之后重跑，且需先退出 Play Mode：
 
 ```bash
 unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All

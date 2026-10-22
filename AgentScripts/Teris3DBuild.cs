@@ -11,7 +11,8 @@ using UnityEngine.UI;
 /// teris3d 样例的资产生成器。Unity 里的材质、Prefab、场景属于序列化内容，必须由编辑器生成，
 /// 所以这里用 Pipeline 的 script run 跑：
 ///   unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All
-/// 重复执行是幂等的：已存在的资源就地更新，场景内容整体重建。
+/// 材质与 Prefab 就地更新；场景整体重建，因此每次运行都会重写 Teris3D.unity（对象 fileID 由 Unity
+/// 重新分配），只在改了布局之后才需重跑。
 /// </summary>
 public static class Teris3DBuild
 {
@@ -163,7 +164,8 @@ public static class Teris3DBuild
         {
             scene = SceneManager.GetSceneByPath(ScenePath);
 
-            // 场景内容完全由本脚本生成，重建前先清空，保证重复执行结果一致。
+            // 场景内容完全由本脚本生成，重建前先清空。对象会被重建成新的实例，
+            // 所以落盘后的 fileID 每次都不一样——重跑只应发生在布局改动之后。
             foreach (GameObject root in scene.GetRootGameObjects())
             {
                 Object.DestroyImmediate(root);
