@@ -26,7 +26,7 @@ UnityEngine 的纯 C#，`Scripts/View/Teris3DGame.cs` 只负责输入映射、�
 - `Scripts/Core/TetrisGame.cs`：重力、7-bag 随机器、移动/旋转/硬降、计分与状态机。
 - `Scripts/View/Teris3DGame.cs`：把逻辑状态映射成方块与 HUD，处理键盘输入。
 - `Scripts/View/Teris3DCameraFramer.cs`：按窗口比例自动取景，保证棋盘始终完整可见。
-- `Art/`、`Scenes/`：由 `AgentScripts/Teris3DBuild.cs` 生成（材质、方块 Prefab、场景）。
+- `Art/`、`Scenes/`：由 `Editor/Teris3DBuild.cs` 生成（材质、方块 Prefab、场景）。
 
 ## 测试
 
@@ -44,5 +44,5 @@ unity command test run --mode playmode --filter_type assembly --filter Teris3D.P
 所以只在改了布局之后重跑，且需先退出 Play Mode：
 
 ```bash
-unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All
+unity command script run --file Assets/Samples/teris3d/Editor/Teris3DBuild.cs --entry Teris3DBuild.All
 ```

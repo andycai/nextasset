@@ -1,4 +1,3 @@
-using System.Text;
 using Teris3D;
 using Teris3D.Core;
 using UnityEditor;
@@ -8,16 +7,13 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// 注：本文件位于 Assets/ 之外（Pipeline 推荐的 builder 位置），不属于任何 csproj，
-// 因此 IDE / LSP 会把所有项目类型判成 CS0246。权威判据是
-// unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All --dry_run true。
-
 /// <summary>
 /// teris3d 样例的资产生成器。Unity 里的材质、Prefab、场景属于序列化内容，必须由编辑器生成，
-/// 所以这里用 Pipeline 的 script run 跑：
-///   unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All
+/// 所以这里用 Pipeline 的 script run 跑（本文件位于 Editor 程序集，也能直接调用）：
+///   unity command script run --file Assets/Samples/teris3d/Editor/Teris3DBuild.cs --entry Teris3DBuild.All
 /// 材质与 Prefab 就地更新；场景整体重建，因此每次运行都会重写 Teris3D.unity（对象 fileID 由 Unity
 /// 重新分配），只在改了布局之后才需重跑。
+/// </summary>
 /// </summary>
 public static class Teris3DBuild
 {
