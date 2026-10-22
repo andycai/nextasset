@@ -14,4 +14,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Samples/Space Shooter/GameRes/Scene/scene_battle.unity
     guid: 367249c8f14b3a041b2a5c9a2b7de7a5
+  - enabled: 1
+    path: Assets/Samples/teris3d/Scenes/Teris3D.unity
+    guid: 3cd6f37970f6844d79692083d069dd55
   m_configObjects: {}
