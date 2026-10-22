@@ -34,4 +34,4 @@ NextAsset 的构建、下载与加载分别由三个切片实现，它们必须�
 
 ## 相关内容
 
-清单格式与寻址的其余决策见 `.mozi/work/artifacts/nextasset/` 下的 manifest 设计与 FRD（该产物面不进默认检索，需显式路径读取）。
+清单格式与寻址的其余决策见 `.mozi/artifacts/nextasset/` 下的 manifest 设计与 FRD（该产物面不进默认检索，需显式路径读取）。

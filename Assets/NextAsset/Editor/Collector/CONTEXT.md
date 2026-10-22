@@ -32,5 +32,5 @@
 
 ## 经验教训
 
-- 曾经把依赖闭包直接当作包内容，真实构建时才发现共享资源进两个包会让引擎拒绝整批构建；结论与替代方案见 `.mozi/knowledge/agent-notes/implemented/architecture/2026-10-19-assetbundle-composition-constraints.md`。
+- 曾经把依赖闭包直接当作包内容，真实构建时才发现共享资源进两个包会让引擎拒绝整批构建；结论与替代方案见 `docs/mozi/agent-notes/implemented/architecture/2026-10-19-assetbundle-composition-constraints.md`。
 - 收集失败与构建失败必须区分：收集失败时后续产物一步都不该写，构建侧据此保留上一次输出。

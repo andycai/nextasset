@@ -38,5 +38,5 @@
 
 ## 经验教训
 
-- 依赖闭包整包入组会同时触发三类引擎拒绝（脚本进包、资源共享、场景与资源同包）；组成规则与清单依赖下标语义见 `.mozi/knowledge/agent-notes/implemented/architecture/2026-10-19-assetbundle-composition-constraints.md`。
+- 依赖闭包整包入组会同时触发三类引擎拒绝（脚本进包、资源共享、场景与资源同包）；组成规则与清单依赖下标语义见 `docs/mozi/agent-notes/implemented/architecture/2026-10-19-assetbundle-composition-constraints.md`。
 - 批量写入失败时 `BuildPipeline.BuildAssetBundles` 返回 `null` 而不是抛异常，只把原因写进控制台；构建侧必须把 `null` 当作失败并回传可读原因，否则会静默产出空目录。
