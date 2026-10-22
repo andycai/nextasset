@@ -1,3 +1,4 @@
+using System.Text;
 using Teris3D;
 using Teris3D.Core;
 using UnityEditor;
@@ -6,6 +7,10 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+
+// 注：本文件位于 Assets/ 之外（Pipeline 推荐的 builder 位置），不属于任何 csproj，
+// 因此 IDE / LSP 会把所有项目类型判成 CS0246。权威判据是
+// unity command script run --file AgentScripts/Teris3DBuild.cs --entry Teris3DBuild.All --dry_run true。
 
 /// <summary>
 /// teris3d 样例的资产生成器。Unity 里的材质、Prefab、场景属于序列化内容，必须由编辑器生成，
@@ -41,8 +46,7 @@ public static class Teris3DBuild
     };
 
     public static string All()
-    {
-        EnsureFolder(MaterialFolder);
+    {        EnsureFolder(MaterialFolder);
         EnsureFolder(PrefabFolder);
         EnsureFolder(SceneFolder);
 
