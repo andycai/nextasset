@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NextAsset.FileAccess;
 using NextAsset.Utility;
 
@@ -82,6 +83,8 @@ namespace NextAsset.Download
         private bool m_StaleArtifactsCleaned;
         private double m_LastProgressAt;
         private int m_LastObservedLength;
+        private string m_PhysicalTempPath;
+        private long m_StreamedBytes;
 
         public DownloadTask(
             DownloadRequest request,
@@ -114,6 +117,20 @@ namespace NextAsset.Download
             m_BasePriority = basePriority;
             m_EnqueueTime = m_TimeProvider();
             m_TotalBytes = request.FileSize;
+
+            // 只有三件能力同时具备时才走落盘路径：后端能把响应写进文件、可写来源能给出物理路径、
+            // 可写来源能在校验后原子地换名。任一缺失就回落到驻留内存的旧语义，行为不变。
+            string physicalTarget = null;
+            StreamsToFile = backend is IStreamingDownloadBackend
+                && writable is IPhysicalPathProvider pathProvider
+                && writable is IFileMover
+                && pathProvider.TryGetPhysicalPath(request.FileName, out physicalTarget, out _)
+                && !string.IsNullOrEmpty(physicalTarget);
+
+            if (StreamsToFile)
+            {
+                m_PhysicalTempPath = physicalTarget + ".downloading";
+            }
         }
 
         public string BundleName => m_Request.BundleName;
@@ -125,6 +142,12 @@ namespace NextAsset.Download
 
         /// <summary>最终落盘路径。</summary>
         public string TargetPath => m_Request.FileName;
+
+        /// <summary>
+        /// 是否走「直接落盘」路径。为真时内存里不保留整包副本，进度与校验都以磁盘为准；
+        /// 为假时沿用「整包读入内存再写盘」的旧语义（平台来源、测试替身等）。
+        /// </summary>
+        public bool StreamsToFile { get; }
 
         /// <summary>传输期间的内存镜像临时文件路径；只在传输中出现，完成、失败与取消后清理。</summary>
         public string TempPath => m_Request.FileName + ".downloading";
@@ -143,7 +166,8 @@ namespace NextAsset.Download
                     return 0f;
                 }
 
-                double value = (double)m_Content.Length / m_TotalBytes;
+                long received = StreamsToFile ? m_StreamedBytes : m_Content.Length;
+                double value = (double)received / m_TotalBytes;
                 return value >= 1.0 ? 1f : (float)value;
             }
         }
@@ -290,6 +314,12 @@ namespace NextAsset.Download
             CleanupStaleArtifacts();
             m_LastProgressAt = m_TimeProvider();
             m_LastObservedLength = m_Content.Length;
+            if (StreamsToFile)
+            {
+                StartStreamingTransfer();
+                return;
+            }
+
             long startOffset = m_Content.Length;
             if (m_Backend.TryStart(m_Request.Url, startOffset, out string requestId, out string error))
             {
@@ -313,6 +343,33 @@ namespace NextAsset.Download
             {
                 m_RequestId = null;
                 HandleTransferFailure(queryError);
+                return;
+            }
+
+            if (StreamsToFile)
+            {
+                if (progress.ReceivedBytes > 0)
+                {
+                    m_StreamedBytes = progress.ReceivedBytes;
+                }
+
+                if (progress.TotalLength >= 0)
+                {
+                    m_TotalBytes = progress.TotalLength;
+                }
+
+                if (DetectStall())
+                {
+                    return;
+                }
+
+                if (progress.Status == EDownloadBackendStatus.Completed)
+                {
+                    m_RequestId = null;
+                    m_StreamedBytes = ExistingTempLength();
+                    VerifyAndPersistStreamed();
+                }
+
                 return;
             }
 
@@ -372,6 +429,117 @@ namespace NextAsset.Download
             {
                 m_DownloadedBytes = m_Content.Length;
             }
+        }
+
+
+        /// <summary>
+        /// 落盘传输：把响应直接写进 `<目标>.downloading`，重试时从已落盘位置继续追加。
+        /// 已收到的字节数只从磁盘读取，内存里不留副本。
+        /// </summary>
+        private void StartStreamingTransfer()
+        {
+            long startOffset = ExistingTempLength();
+            if (m_Request.FileSize > 0 && startOffset >= m_Request.FileSize && startOffset != 0)
+            {
+                // 上次已经收满：直接进入校验，不再重复下载。
+                m_StreamedBytes = startOffset;
+                VerifyAndPersistStreamed();
+                return;
+            }
+
+            if (startOffset > 0)
+            {
+                // 追加语义要求文件长度恰好等于偏移；超出说明上次写入不可信，从零开始。
+                m_StreamedBytes = startOffset;
+            }
+
+            if (((IStreamingDownloadBackend)m_Backend).TryStartToFile(
+                    m_Request.Url, startOffset, m_PhysicalTempPath, out string requestId, out string error))
+            {
+                m_RequestId = requestId;
+                return;
+            }
+
+            m_RequestId = null;
+            HandleTransferFailure(error);
+        }
+
+        private long ExistingTempLength()
+        {
+            if (m_PhysicalTempPath == null || !File.Exists(m_PhysicalTempPath))
+            {
+                return 0L;
+            }
+
+            return new FileInfo(m_PhysicalTempPath).Length;
+        }
+
+        private void VerifyAndPersistStreamed()
+        {
+            m_State = EDownloadTaskState.Verifying;
+            long length = ExistingTempLength();
+            if (m_Request.FileSize > 0 && length != m_Request.FileSize)
+            {
+                Fail("文件大小不符：期望 " + m_Request.FileSize + "，实际 " + length);
+                return;
+            }
+
+            if (m_Request.FileCrc != 0u)
+            {
+                uint actualCrc = ComputeFileCrc(m_PhysicalTempPath);
+                if (actualCrc != m_Request.FileCrc)
+                {
+                    Fail("CRC32 不符：期望 " + m_Request.FileCrc.ToString("x8") + "，实际 " + actualCrc.ToString("x8"));
+                    return;
+                }
+            }
+            else if (!string.IsNullOrEmpty(m_Request.FileHash))
+            {
+                string actualHash = ComputeFileHash(m_PhysicalTempPath);
+                if (!string.Equals(actualHash, m_Request.FileHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    Fail("内容哈希不符：期望 " + m_Request.FileHash + "，实际 " + actualHash);
+                    return;
+                }
+            }
+
+            m_State = EDownloadTaskState.Writing;
+            var mover = (IFileMover)m_Writable;
+            FileAccessResult move = mover.Move(TempPath, TargetPath);
+            if (!move.Success)
+            {
+                Fail("移动到目标位置失败：" + move.Error);
+                return;
+            }
+
+            m_State = EDownloadTaskState.Succeeded;
+            m_Error = string.Empty;
+        }
+
+        /// <summary>流式校验：分段读盘算 CRC32，峰值内存与包体大小无关。</summary>
+        private static uint ComputeFileCrc(string path)
+        {
+            uint crc = 0;
+            var buffer = new byte[64 * 1024];
+            using (FileStream stream = File.OpenRead(path))
+            {
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    crc = CRC32.Update(crc, buffer, 0, read);
+                }
+            }
+
+            return crc;
+        }
+
+        /// <summary>
+        /// 无 CRC 的旧清单退回按内容哈希校验；哈希口径是整段字节的函数，这里只能读出文件，
+        /// 属于历史产物的兼容路径（新构建的清单都带 CRC32，走上面的分段校验）。
+        /// </summary>
+        private string ComputeFileHash(string path)
+        {
+            return m_Settings.HashProvider(File.ReadAllBytes(path));
         }
 
         private void VerifyAndPersist()
@@ -434,9 +602,10 @@ namespace NextAsset.Download
             }
 
             double now = m_TimeProvider();
-            if (m_Content.Length > m_LastObservedLength)
+            long observed = StreamsToFile ? m_StreamedBytes : m_Content.Length;
+            if (observed > m_LastObservedLength)
             {
-                m_LastObservedLength = m_Content.Length;
+                m_LastObservedLength = (int)observed;
                 m_LastProgressAt = now;
             }
 

@@ -27,6 +27,12 @@ namespace NextAsset.Download
         /// <summary>整文件长度；未知为 -1。</summary>
         public long TotalLength { get; }
 
+        /// <summary>
+        /// 已落到目标文件的字节数（含此前重试已写入的部分）；仅流式后端会填，其余为 0。
+        /// 流式下载的进度与校验以它为准，此时 <see cref="Data"/> 为空。
+        /// </summary>
+        public long ReceivedBytes { get; }
+
         public string Error { get; }
 
         public DownloadBackendProgress(
@@ -34,28 +40,35 @@ namespace NextAsset.Download
             byte[] data,
             long servedFromOffset,
             long totalLength,
-            string error)
+            string error,
+            long receivedBytes = 0L)
         {
             Status = status;
             Data = data ?? Array.Empty<byte>();
             ServedFromOffset = servedFromOffset;
             TotalLength = totalLength;
             Error = error ?? string.Empty;
+            ReceivedBytes = receivedBytes;
         }
 
-        public static DownloadBackendProgress Pending(long servedFromOffset, long totalLength, byte[] data)
+        public static DownloadBackendProgress Pending(long servedFromOffset, long totalLength, byte[] data, long receivedBytes = 0L)
         {
-            return new DownloadBackendProgress(EDownloadBackendStatus.Pending, data, servedFromOffset, totalLength, null);
+            return new DownloadBackendProgress(
+                EDownloadBackendStatus.Pending, data, servedFromOffset, totalLength, null, receivedBytes);
         }
 
-        public static DownloadBackendProgress Completed(byte[] data, long servedFromOffset, long totalLength)
+        public static DownloadBackendProgress Completed(
+            byte[] data, long servedFromOffset, long totalLength, long receivedBytes = 0L)
         {
-            return new DownloadBackendProgress(EDownloadBackendStatus.Completed, data, servedFromOffset, totalLength, null);
+            return new DownloadBackendProgress(
+                EDownloadBackendStatus.Completed, data, servedFromOffset, totalLength, null, receivedBytes);
         }
 
-        public static DownloadBackendProgress Failed(string error, long servedFromOffset, long totalLength, byte[] data)
+        public static DownloadBackendProgress Failed(
+            string error, long servedFromOffset, long totalLength, byte[] data, long receivedBytes = 0L)
         {
-            return new DownloadBackendProgress(EDownloadBackendStatus.Failed, data, servedFromOffset, totalLength, error);
+            return new DownloadBackendProgress(
+                EDownloadBackendStatus.Failed, data, servedFromOffset, totalLength, error, receivedBytes);
         }
     }
 

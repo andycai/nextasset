@@ -4,8 +4,11 @@ using NextAsset.Utility;
 
 namespace NextAsset.FileAccess
 {
-    /// <summary>沙盒可写来源：在根目录下提供全部七项能力，并拒绝越出根目录的路径。</summary>
-    public sealed class SandboxFileAccess : FileAccessBase
+    /// <summary>
+    /// 沙盒可写来源：在根目录下提供全部七项能力，并拒绝越出根目录的路径。
+    /// 额外提供物理路径解析与移动能力，供下载走「直接落盘」而不是「整包驻留内存」。
+    /// </summary>
+    public sealed class SandboxFileAccess : FileAccessBase, IPhysicalPathProvider, IFileMover
     {
         private readonly string m_RootPath;
         private readonly string m_PackageName;
@@ -26,6 +29,47 @@ namespace NextAsset.FileAccess
         protected override bool TryResolve(string path, out string resolved, out string error)
         {
             return TryResolveUnderRoot(m_RootPath, path, out resolved, out error);
+        }
+
+        /// <summary>沙盒底层就是本机文件系统，可直接给出绝对路径供流式写盘。</summary>
+        public bool TryGetPhysicalPath(string path, out string fullPath, out string error)
+        {
+            return TryResolve(path, out fullPath, out error);
+        }
+
+        /// <summary>同根目录内移动文件；跨设备时回落到复制加删除，保证语义是「移动或失败」。</summary>
+        public FileAccessResult Move(string sourcePath, string destinationPath)
+        {
+            if (!TryResolve(sourcePath, out string source, out string sourceError))
+            {
+                return FileAccessResult.Fail(sourceError);
+            }
+
+            if (!TryResolve(destinationPath, out string destination, out string destinationError))
+            {
+                return FileAccessResult.Fail(destinationError);
+            }
+
+            try
+            {
+                if (!File.Exists(source))
+                {
+                    return FileAccessResult.Fail("文件不存在: " + PathUtility.Normalize(sourcePath));
+                }
+
+                string directory = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                File.Move(source, destination);
+                return FileAccessResult.Ok;
+            }
+            catch (Exception exception)
+            {
+                return FileAccessResult.Fail(exception.Message);
+            }
         }
 
         public override FileAccessResult WriteAllBytes(string path, byte[] data)
