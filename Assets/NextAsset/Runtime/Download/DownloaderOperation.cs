@@ -124,7 +124,23 @@ namespace NextAsset.Download
             Tick();
         }
 
-        /// <summary>按标签构造任务集合；只生成待启动任务，不开始传输。</summary>
+        /// <summary>
+        /// 本次要下载的字节数（清单记录的大小之和）。按差异计划构造时为「实际还缺的字节」，
+        /// 供更新界面在开始前给出准确的下载量；未按计划构造时等于全部选中条目的清单大小。
+        /// </summary>
+        public long TotalDownloadBytes { get; private set; }
+
+        /// <summary>按差异计划跳过（本地已是最新）的包数量。</summary>
+        public int SkippedCount { get; private set; }
+
+        /// <summary>
+        /// 按标签构造任务集合；只生成待启动任务，不开始传输。
+        /// </summary>
+        /// <param name="skipUpToDate">
+        /// 为真时与本地已有文件比对（存在且大小一致即跳过）。默认关闭，保持「每次都全量下载」的旧语义；
+        /// 打开后首次更新只下真正缺失或大小不符的包。
+        /// </param>
+        /// <param name="forceAll">为真时忽略本地比对，强制下载全部选中条目。</param>
         public static DownloaderOperation FromTags(
             PackageManifest manifest,
             string[] tags,
@@ -132,7 +148,9 @@ namespace NextAsset.Download
             DownloadSettings settings,
             IDownloadBackend backend,
             IFileAccess writable,
-            Func<double> timeProvider = null)
+            Func<double> timeProvider = null,
+            bool skipUpToDate = false,
+            bool forceAll = false)
         {
             if (manifest == null)
             {
@@ -145,12 +163,26 @@ namespace NextAsset.Download
             }
 
             var operation = new DownloaderOperation(settings, backend, writable, timeProvider);
+            if (skipUpToDate || forceAll)
+            {
+                IReadOnlyList<DownloadPlanEntry> plan = DownloadPlan.ForTags(manifest, tags, writable, forceAll);
+                operation.TotalDownloadBytes = DownloadPlan.TotalSize(plan);
+                operation.SkippedCount = forceAll ? 0 : CountSkippable(manifest, tags, writable);
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    operation.AddBundle(service, plan[i].Bundle, manifest.OutputNameStyle);
+                }
+
+                return operation;
+            }
+
             BundleEntry[] bundles = manifest.Bundles;
             for (int i = 0; i < bundles.Length; i++)
             {
                 if (bundles[i] != null && MatchesTags(bundles[i].Tags, tags))
                 {
                     operation.AddBundle(service, bundles[i], manifest.OutputNameStyle);
+                    operation.TotalDownloadBytes += bundles[i].FileSize > 0 ? bundles[i].FileSize : 0;
                 }
             }
 
@@ -158,6 +190,8 @@ namespace NextAsset.Download
         }
 
         /// <summary>按资源寻址键构造任务集合（含依赖包）；只生成待启动任务，不开始传输。</summary>
+        /// <param name="skipUpToDate">为真时跳过本地已存在且大小一致的包；默认关闭。</param>
+        /// <param name="forceAll">为真时忽略本地比对。</param>
         public static DownloaderOperation FromAssetAddresses(
             PackageManifest manifest,
             string[] addresses,
@@ -165,7 +199,9 @@ namespace NextAsset.Download
             DownloadSettings settings,
             IDownloadBackend backend,
             IFileAccess writable,
-            Func<double> timeProvider = null)
+            Func<double> timeProvider = null,
+            bool skipUpToDate = false,
+            bool forceAll = false)
         {
             if (manifest == null)
             {
@@ -179,6 +215,18 @@ namespace NextAsset.Download
 
             var operation = new DownloaderOperation(settings, backend, writable, timeProvider);
             var included = new HashSet<string>(StringComparer.Ordinal);
+            if (skipUpToDate || forceAll)
+            {
+                IReadOnlyList<DownloadPlanEntry> plan = DownloadPlan.ForAssetAddresses(manifest, addresses, writable, forceAll);
+                operation.TotalDownloadBytes = DownloadPlan.TotalSize(plan);
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    operation.AddBundle(service, plan[i].Bundle, manifest.OutputNameStyle);
+                }
+
+                return operation;
+            }
+
             for (int i = 0; i < addresses.Length; i++)
             {
                 if (!manifest.TryGetAsset(addresses[i], out AssetEntry asset))
@@ -187,6 +235,11 @@ namespace NextAsset.Download
                 }
 
                 AddBundleAndDependencies(manifest, service, operation, asset.BundleIndex, included);
+            }
+
+            for (int i = 0; i < operation.Tasks.Count; i++)
+            {
+                operation.TotalDownloadBytes += operation.Tasks[i].TotalBytes > 0 ? operation.Tasks[i].TotalBytes : 0;
             }
 
             return operation;
@@ -238,6 +291,38 @@ namespace NextAsset.Download
                 bundle.FileCrc,
                 bundle.FileSize);
             Submit(request, m_RequesterId, m_RequesterPriority);
+        }
+
+        /// <summary>统计会被跳过的条目数：用于把「已是最新」与「漏包」区分开。</summary>
+        private static int CountSkippable(PackageManifest manifest, string[] tags, IFileAccess local)
+        {
+            if (local == null)
+            {
+                return 0;
+            }
+
+            int skipped = 0;
+            BundleEntry[] bundles = manifest.Bundles;
+            for (int i = 0; i < bundles.Length; i++)
+            {
+                BundleEntry bundle = bundles[i];
+                if (bundle == null || !MatchesTags(bundle.Tags, tags) || bundle.FileSize <= 0)
+                {
+                    continue;
+                }
+
+                string fileName = bundle.GetFileName(manifest.OutputNameStyle);
+                if (local.Exists(fileName))
+                {
+                    FileAccessResult<long> size = local.GetSize(fileName);
+                    if (size.Success && size.Value == bundle.FileSize)
+                    {
+                        skipped++;
+                    }
+                }
+            }
+
+            return skipped;
         }
 
         private static bool MatchesTags(string[] tags, string[] wanted)

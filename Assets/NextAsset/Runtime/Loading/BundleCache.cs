@@ -137,6 +137,44 @@ namespace NextAsset.Loading
             return false;
         }
 
+        /// <summary>
+        /// 查询包体在本地（可写来源优先、只读来源兜底）的实际大小，供「还差多少字节」估算。
+        /// 只查存在性与大小，不读内容。
+        /// </summary>
+        internal bool WritableExistsOrReadable(string fileName, out long size)
+        {
+            size = 0L;
+            if (string.IsNullOrEmpty(fileName))
+            {
+                return false;
+            }
+
+            if (TryGetSizeOf(Writable, fileName, out size))
+            {
+                return true;
+            }
+
+            return TryGetSizeOf(ReadOnly, fileName, out size);
+        }
+
+        private static bool TryGetSizeOf(IFileAccess access, string fileName, out long size)
+        {
+            size = 0L;
+            if (access == null || !access.Exists(fileName))
+            {
+                return false;
+            }
+
+            FileAccessResult<long> result = access.GetSize(fileName);
+            if (!result.Success)
+            {
+                return false;
+            }
+
+            size = result.Value;
+            return true;
+        }
+
         internal void MarkDiskRead()
         {
             DiskReadCount++;

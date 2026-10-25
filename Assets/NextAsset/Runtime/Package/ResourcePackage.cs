@@ -245,6 +245,64 @@ namespace NextAsset.Loading
             return (address ?? string.Empty) + "|" + (int)kind + "|" + (assetType?.FullName ?? string.Empty);
         }
 
+        /// <summary>
+        /// 预热某地址所属的包与它的依赖包；完成后正式加载应当直接命中缓存。
+        /// 返回的操作由调度器驱动（与加载同一准入通道），不需要调用方额外推进。
+        /// </summary>
+        public EnsureBundleOperation EnsureBundleAsync(string address, int priority)
+        {
+            var operation = new EnsureBundleOperation(this, address, priority);
+            NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "ensure:" + PackageName + ":" + address);
+            return operation;
+        }
+
+        /// <summary>
+        /// 该地址需要从远端补下多少字节：按清单记录的大小减去本地已有文件大小，本地缺失即整包大小。
+        /// 依赖包一并计入。本地没有大小记录（旧产物）时按整包大小处理，宁可高估。
+        /// </summary>
+        public long GetDownloadSize(string address)
+        {
+            if (!TryResolveEntry(address, out AssetEntry entry, out BundleEntry bundle, out _))
+            {
+                return 0L;
+            }
+
+            long total = RemainingBytesOf(bundle, new HashSet<string>(StringComparer.Ordinal));
+            if (entry.DependencyBundleIndices != null)
+            {
+                for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
+                {
+                    int index = entry.DependencyBundleIndices[i];
+                    if (index < 0 || index >= Manifest.Bundles.Length)
+                    {
+                        continue;
+                    }
+
+                    total += RemainingBytesOf(
+                        Manifest.Bundles[index], new HashSet<string>(StringComparer.Ordinal));
+                }
+            }
+
+            return total;
+        }
+
+        private long RemainingBytesOf(BundleEntry bundle, HashSet<string> visited)
+        {
+            if (bundle == null || !visited.Add(bundle.BundleName) || bundle.FileSize <= 0)
+            {
+                return 0L;
+            }
+
+            string fileName = bundle.GetFileName(Manifest.OutputNameStyle);
+            if (!Cache.WritableExistsOrReadable(fileName, out long localSize))
+            {
+                return bundle.FileSize;
+            }
+
+            long remaining = bundle.FileSize - localSize;
+            return remaining > 0 ? remaining : 0L;
+        }
+
         public int ForceUnloadUnused()
         {
             return Cache.ForceUnloadUnused();

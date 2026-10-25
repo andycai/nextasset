@@ -301,6 +301,45 @@ namespace NextAsset.Loading.PlayMode.Tests
             }
         }
 
+        // 预热后正式加载不再读盘：说明 EnsureBundleAsync 确实把包体提前读进了缓存。
+        [UnityTest]
+        public IEnumerator AC5_EnsureBundle_PreloadsPayloadSoLoadSkipsDisk()
+        {
+            PackageManifest manifest = LoadFixtureManifest(out string directory);
+            var files = new BuiltinFileAccess(directory);
+            var package = new ResourcePackage("preload", EPackageMode.Offline, manifest, files, null, null,
+                LoadingSettings.Default);
+
+            string address = manifest.Assets[0].Address;
+            long before = package.GetDownloadSize(address);
+            Assert.GreaterOrEqual(before, 0L, "体积估算不得为负");
+
+            EnsureBundleOperation ensure = package.EnsureBundleAsync(address, 100);
+            yield return PumpUntil(package, () => ensure.IsDone);
+            Assert.IsTrue(ensure.IsSucceeded, ensure.Error);
+            Assert.IsTrue(ensure.IsReady);
+
+            int readsAfterPreload = package.Cache.DiskReadCount;
+            AssetHandle handle = package.LoadAssetAsync(address, typeof(Texture2D), 100);
+            yield return PumpUntil(package, () => handle.IsDone);
+
+            Assert.IsTrue(handle.IsSucceeded, handle.Error);
+            Assert.AreEqual(readsAfterPreload, package.Cache.DiskReadCount, "预热后正式加载不应再读盘");
+
+            handle.Release();
+            package.Destroy();
+        }
+
+        private static IEnumerator PumpUntil(ResourcePackage package, Func<bool> condition)
+        {
+            float deadline = Time.realtimeSinceStartup + 30f;
+            while (Time.realtimeSinceStartup < deadline && !condition())
+            {
+                package.Tick();
+                yield return null;
+            }
+        }
+
         private static IEnumerator Pump(ResourcePackage package, params HandleBase[] handles)
         {
             float deadline = Time.realtimeSinceStartup + 30f;
