@@ -102,14 +102,27 @@ namespace NextAsset.Manifest
             {
                 if (!reader.TryReadString(out string address)
                     || !reader.TryReadInt32(out int bundleIndex)
-                    || !reader.TryReadString(out string assetName)
-                    || !reader.TryReadInt32Array(out int[] dependencies))
+                    || !reader.TryReadString(out string assetName))
                 {
                     error = "资源条目 " + i + " 读取失败：" + reader.Error;
                     return false;
                 }
 
-                assets[i] = new AssetEntry(address, bundleIndex, assetName, dependencies);
+                // v1/v2 没有独立的包内加载键：按展示名补齐。这类历史产物必须重新构建才能正确加载同名资源。
+                string assetPath = assetName;
+                if (formatVersion >= 3 && !reader.TryReadString(out assetPath))
+                {
+                    error = "资源条目 " + i + " 的包内加载键读取失败：" + reader.Error;
+                    return false;
+                }
+
+                if (!reader.TryReadInt32Array(out int[] dependencies))
+                {
+                    error = "资源条目 " + i + " 读取失败：" + reader.Error;
+                    return false;
+                }
+
+                assets[i] = new AssetEntry(address, bundleIndex, assetName, assetPath, dependencies);
             }
 
             if (!reader.TryReadInt32(out int bundleCount) || bundleCount < 0 || bundleCount > reader.Remaining)

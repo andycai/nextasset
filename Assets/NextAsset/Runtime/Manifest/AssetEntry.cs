@@ -2,14 +2,34 @@ using System;
 
 namespace NextAsset.Manifest
 {
-    /// <summary>资源条目：对外寻址键、所属包下标、包内加载名与依赖包下标集合；真机清单不携带资源工程路径。</summary>
+    /// <summary>
+    /// 资源条目：对外寻址键、所属包下标、包内加载键、展示名与依赖包下标集合。
+    /// <para>
+    /// <see cref="AssetPath"/> 是包内加载键，必须是引擎能识别的唯一键：真机清单里它是包内完整的资源路径（小写），
+    /// 编辑器模拟清单里它是工程路径。它不能退化成文件名——同一个包里允许存在两个同名资源，
+    /// 引擎用文件名加载时只返回其中一个，另一个寻址键会静默拿到错误的对象。
+    /// </para>
+    /// <see cref="AssetName"/> 只用于展示与排查，不参与加载。
+    /// </summary>
     public sealed class AssetEntry
     {
+        /// <summary>旧调用方构造：包内加载键与展示名相同（v1/v2 清单的形态）。</summary>
         public AssetEntry(string address, int bundleIndex, string assetName, int[] dependencyBundleIndices)
+            : this(address, bundleIndex, assetName, assetName, dependencyBundleIndices)
+        {
+        }
+
+        public AssetEntry(
+            string address,
+            int bundleIndex,
+            string assetName,
+            string assetPath,
+            int[] dependencyBundleIndices)
         {
             Address = address ?? throw new ArgumentNullException(nameof(address));
             BundleIndex = bundleIndex;
             AssetName = assetName ?? throw new ArgumentNullException(nameof(assetName));
+            AssetPath = string.IsNullOrEmpty(assetPath) ? AssetName : assetPath;
             DependencyBundleIndices = dependencyBundleIndices ?? Array.Empty<int>();
         }
 
@@ -17,7 +37,11 @@ namespace NextAsset.Manifest
 
         public int BundleIndex { get; }
 
+        /// <summary>展示名：资源文件名，只用于排查与日志。</summary>
         public string AssetName { get; }
+
+        /// <summary>包内加载键：真机为包内完整资源路径（小写），编辑器模拟为工程路径。</summary>
+        public string AssetPath { get; }
 
         public int[] DependencyBundleIndices { get; }
     }

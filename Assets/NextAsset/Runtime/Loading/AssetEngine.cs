@@ -40,8 +40,11 @@ namespace NextAsset.Loading
     /// </summary>
     public interface IAssetEngine
     {
-        /// <summary>把寻址键解析为引擎侧加载名；返回假时该资源无法加载。</summary>
-        bool TryResolveLoadName(string address, string assetName, out string loadName);
+        /// <summary>
+        /// 把清单记录的包内加载键解析为引擎侧加载名；返回假时该资源无法加载。
+        /// 真机实现直接用包内键（完整资源路径），编辑器实现用工程路径。
+        /// </summary>
+        bool TryResolveLoadName(string address, string assetPath, out string loadName);
 
         IEngineRequest CreateBundle(string bundleName, byte[] data, int priority);
 
@@ -70,10 +73,10 @@ namespace NextAsset.Loading
     /// </summary>
     public class UnityAssetEngine : IAssetEngine
     {
-        public virtual bool TryResolveLoadName(string address, string assetName, out string loadName)
+        public virtual bool TryResolveLoadName(string address, string assetPath, out string loadName)
         {
-            loadName = assetName;
-            return !string.IsNullOrEmpty(assetName);
+            loadName = assetPath;
+            return !string.IsNullOrEmpty(assetPath);
         }
 
         public IEngineRequest CreateBundle(string bundleName, byte[] data, int priority)
@@ -311,8 +314,18 @@ namespace NextAsset.Loading
             m_AddressPathMap = addressPathMap;
         }
 
-        public bool TryResolveLoadName(string address, string assetName, out string loadName)
+        /// <summary>
+        /// 编辑器模拟按工程路径加载：清单里的包内加载键就是工程路径，直接用它。
+        /// 键缺失或大小写不符时退回寻址键映射，兼容手写清单与旧样例。
+        /// </summary>
+        public bool TryResolveLoadName(string address, string assetPath, out string loadName)
         {
+            if (!string.IsNullOrEmpty(assetPath) && UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetPath) != null)
+            {
+                loadName = assetPath;
+                return true;
+            }
+
             if (m_AddressPathMap != null)
             {
                 string lookup = address ?? string.Empty;

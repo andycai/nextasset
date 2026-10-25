@@ -213,7 +213,7 @@ namespace NextAsset.Loading
         private readonly ResourcePackage m_Package;
         private readonly ELoadKind m_Kind;
         private readonly Type m_AssetType;
-        private string m_AssetName = string.Empty;
+        private string m_AssetPath = string.Empty;
 
         public AssetProvider(ResourcePackage package, string address, ELoadKind kind, Type assetType, int priority)
             : base(address, priority)
@@ -237,7 +237,7 @@ namespace NextAsset.Loading
                 return;
             }
 
-            m_AssetName = entry.AssetName;
+            m_AssetPath = entry.AssetPath;
             Loader = m_Package.Cache.GetOrCreate(bundle.BundleName, bundle.GetFileName(m_Package.Manifest.OutputNameStyle));
             Loader.AddProvider(this);
             Loader.RefreshPriority();
@@ -258,7 +258,7 @@ namespace NextAsset.Loading
                 return;
             }
 
-            if (!m_Package.Engine.TryResolveLoadName(Address, m_AssetName, out string loadName))
+            if (!m_Package.Engine.TryResolveLoadName(Address, m_AssetPath, out string loadName))
             {
                 MarkFailed("无法解析包内加载名: " + Address);
                 return;
@@ -298,18 +298,27 @@ namespace NextAsset.Loading
     {
         private readonly ResourcePackage m_Package;
         private readonly LoadSceneMode m_Mode;
+        private readonly AssetEntry m_Entry;
         private bool m_AllowActivation;
+        private string m_ScenePath = string.Empty;
 
-        public SceneProvider(ResourcePackage package, string address, string scenePath, LoadSceneMode mode, bool allowActivation, int priority)
+        public SceneProvider(
+            ResourcePackage package,
+            string address,
+            AssetEntry entry,
+            LoadSceneMode mode,
+            bool allowActivation,
+            int priority)
             : base(address, priority)
         {
             m_Package = package;
-            ScenePath = scenePath ?? string.Empty;
+            m_Entry = entry;
+            m_ScenePath = entry != null ? entry.AssetPath : string.Empty;
             m_Mode = mode;
             m_AllowActivation = allowActivation;
         }
 
-        public string ScenePath { get; }
+        public string ScenePath => m_ScenePath;
 
         protected override void OnProvide()
         {
@@ -319,7 +328,47 @@ namespace NextAsset.Loading
                 return;
             }
 
-            Request = m_Package.Engine.LoadScene(ScenePath, m_Mode, MaxHandlePriority);
+            if (m_Entry == null || string.IsNullOrEmpty(m_ScenePath))
+            {
+                MarkFailed("场景条目缺少包内加载键");
+                return;
+            }
+
+            // 场景与普通资源一样必须先加载它所在的包：否则包体里的场景资产根本不会被引擎认识，
+            // 场景加载会退化成「按名字碰运气」。编辑器模拟下该包为空包，加载器立即就绪。
+            BundleEntry bundleEntry = m_Package.Manifest != null
+                && m_Entry.BundleIndex >= 0
+                && m_Entry.BundleIndex < m_Package.Manifest.Bundles.Length
+                    ? m_Package.Manifest.Bundles[m_Entry.BundleIndex]
+                    : null;
+
+            if (bundleEntry == null)
+            {
+                MarkFailed("场景条目的所属包下标无效: " + m_Entry.BundleIndex);
+                return;
+            }
+
+            Loader = m_Package.Cache.GetOrCreate(
+                bundleEntry.BundleName, bundleEntry.GetFileName(m_Package.Manifest.OutputNameStyle));
+            Loader.AddProvider(this);
+            Loader.RefreshPriority();
+            m_Package.RequestLoadWithDependencies(Loader, m_Entry, MaxHandlePriority, OnLoaderReady);
+        }
+
+        private void OnLoaderReady(BundleLoader loader)
+        {
+            if (IsDestroyed)
+            {
+                return;
+            }
+
+            if (loader == null || loader.IsFailed)
+            {
+                MarkFailed(loader == null ? "包加载器为空" : loader.Error);
+                return;
+            }
+
+            Request = m_Package.Engine.LoadScene(m_ScenePath, m_Mode, MaxHandlePriority);
             if (!m_AllowActivation)
             {
                 Request.AllowSceneActivation = false;

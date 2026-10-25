@@ -7,9 +7,12 @@ namespace NextAsset.Manifest
     public sealed class PackageManifest
     {
         /// <summary>当前实现写出的格式版本；读取到更高版本一律失败。</summary>
-        public const int CurrentFormatVersion = 2;
+        public const int CurrentFormatVersion = 3;
 
-        /// <summary>仍可读取的最小格式版本：v1 没有命名样式与 CRC32 字段，按 BundleName 与 0 补齐。</summary>
+        /// <summary>
+        /// 仍可读取的最小格式版本：v1 没有命名样式与 CRC32 字段，按 BundleName 与 0 补齐；
+        /// v1/v2 的资源条目没有独立的包内加载键，按展示名补齐（它们的历史产物必须重新构建）。
+        /// </summary>
         public const int MinSupportedFormatVersion = 1;
 
         private readonly Dictionary<string, AssetEntry> m_AssetsByAddress = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);

@@ -221,7 +221,10 @@ namespace NextAsset.Loading
             return handle;
         }
 
-        /// <summary>场景也按清单条目解析加载路径，而不是把寻址键当路径用。</summary>
+        /// <summary>
+        /// 场景也按清单条目解析：先加载场景所属的包，再按包内加载键加载场景。
+        /// 寻址键不是路径，包内加载键才是引擎认识的那个键。
+        /// </summary>
         public SceneHandle LoadSceneAsync(string address, LoadSceneMode mode, bool allowActivation, int priority)
         {
             var handle = new SceneHandle(address, priority);
@@ -232,7 +235,7 @@ namespace NextAsset.Loading
             }
 
             Attach(ShareKeyOf(address, ELoadKind.Scene, typeof(Scene)),
-                () => new SceneProvider(this, address, entry.AssetName, mode, allowActivation, priority), handle);
+                () => new SceneProvider(this, address, entry, mode, allowActivation, priority), handle);
             return handle;
         }
 

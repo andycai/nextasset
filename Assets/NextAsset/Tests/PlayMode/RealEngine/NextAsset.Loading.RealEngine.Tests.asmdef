@@ -1,0 +1,22 @@
+{
+    "name": "NextAsset.Loading.RealEngine.Tests",
+    "rootNamespace": "NextAsset.Loading.PlayMode.Tests",
+    "references": [
+        "NextAsset.Runtime",
+        "NextAsset.Editor",
+        "UnityEngine.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

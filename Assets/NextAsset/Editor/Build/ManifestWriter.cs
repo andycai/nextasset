@@ -160,7 +160,7 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentNullException(nameof(build));
             }
 
-            return BuildManifestCore(collect, build, packageName, packageVersion, GetAssetName, fileNameStyle);
+            return BuildManifestCore(collect, build, packageName, packageVersion, GetAssetName, GetLoadKey, fileNameStyle);
         }
 
         /// <summary>
@@ -189,6 +189,7 @@ namespace NextAsset.Editor.Build
                 packageName,
                 packageVersion,
                 path => IsScene(path) ? path : GetAssetName(path),
+                path => path,
                 fileNameStyle);
         }
 
@@ -198,6 +199,7 @@ namespace NextAsset.Editor.Build
             string packageName,
             string packageVersion,
             Func<string, string> assetNameOf,
+            Func<string, string> loadKeyOf,
             EFileNameStyle fileNameStyle)
         {
             var bundleIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -236,7 +238,15 @@ namespace NextAsset.Editor.Build
                     address,
                     bundleIndex,
                     assetNameOf(path),
+                    loadKeyOf(path),
                     DependencyBundleIndices(collect, path, bundleIndexByName, bundleIndex)));
+            }
+
+            // 包内加载键在同一个包里必须唯一：重复意味着引擎只会命中其中一个，另一条寻址键会静默拿错对象。
+            // 真机键是完整资源路径，正常情况下必然唯一；这条断言用来拦住把键退化成文件名的回归。
+            if (build != null)
+            {
+                EnsureUniqueLoadKeys(assetEntries);
             }
 
             return new PackageManifest(
@@ -280,6 +290,26 @@ namespace NextAsset.Editor.Build
             }
 
             return new SimulateManifest(manifest, projectPaths, identifiers);
+        }
+
+
+        /// <summary>校验同一包内的包内加载键互不重复；重复即拒绝构建并列出冲突路径。</summary>
+        private static void EnsureUniqueLoadKeys(List<AssetEntry> assets)
+        {
+            var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < assets.Count; i++)
+            {
+                AssetEntry entry = assets[i];
+                string key = (entry.BundleIndex + "|" + entry.AssetPath).ToLowerInvariant();
+                if (seen.TryGetValue(key, out string existing))
+                {
+                    throw new InvalidOperationException(
+                        "包内加载键重复，引擎只会加载到其中一个资源：包下标 " + entry.BundleIndex
+                        + " 的键 " + entry.AssetPath + " 同时属于寻址键 " + existing + " 与 " + entry.Address);
+                }
+
+                seen[key] = entry.Address;
+            }
         }
 
         private static BundleArtifact FindArtifact(BuildOutput build, string bundleName)
@@ -366,6 +396,15 @@ namespace NextAsset.Editor.Build
             }
 
             return new List<int>(indices).ToArray();
+        }
+
+        /// <summary>
+        /// 真机清单的包内加载键：与 AssetBundle 内部资源键同一口径，即小写的完整资源路径。
+        /// 不能用文件名——同包内的同名资源用文件名加载时引擎只返回其中一个。
+        /// </summary>
+        private static string GetLoadKey(string assetPath)
+        {
+            return PathUtility.Normalize(assetPath).ToLowerInvariant();
         }
 
         private static string GetAssetName(string assetPath)

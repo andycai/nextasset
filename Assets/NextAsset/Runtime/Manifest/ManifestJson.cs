@@ -10,6 +10,7 @@ namespace NextAsset.Manifest
         public string Address;
         public int BundleIndex;
         public string AssetName;
+        public string AssetPath;
         public int[] DependencyBundleIndices;
     }
 
@@ -60,6 +61,7 @@ namespace NextAsset.Manifest
                     Address = assets[i].Address,
                     BundleIndex = assets[i].BundleIndex,
                     AssetName = assets[i].AssetName,
+                    AssetPath = assets[i].AssetPath,
                     DependencyBundleIndices = assets[i].DependencyBundleIndices ?? Array.Empty<int>(),
                 };
             }
