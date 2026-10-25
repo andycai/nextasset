@@ -10,6 +10,14 @@ namespace NextAsset.AsyncOperation
     /// <summary>
     /// 全局操作系统：操作注册入口、默认调度器、自动驱动注册与手动驱动入口。
     /// 自动驱动与手动驱动互斥：业务先调用手动驱动入口后，自动驱动不再创建。
+    /// <para>
+    /// 宿主需要同时推进两条驱动线，二者互不替代：
+    /// 1）本系统（<see cref="Tick"/> / <see cref="ManualTick"/>）：只驱动提交到全局调度器的操作，
+    ///    例如 <c>AssetHandle.InstantiateAsync</c>、包级清理与回收；
+    /// 2）<c>NextAssetSystem.Tick</c>：驱动每个资源包自己的加载准入、请求消费与延迟卸载。
+    /// 只推进一条会导致另一条上的操作永远不完成——下载器（<c>DownloaderOperation</c>）属于后者，
+    /// 它的 <c>Begin()</c> 之后必须由宿主每帧调用包或下载器自己的 <c>Tick</c>。
+    /// </para>
     /// </summary>
     public static class AsyncOperationSystem
     {
