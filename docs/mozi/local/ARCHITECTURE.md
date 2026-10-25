@@ -27,6 +27,10 @@
 - **调度由宿主驱动：** 框架不自建线程或协程心跳，进度靠宿主每帧调用 `NextAssetSystem.Tick` 推进；任何依赖「后台自己会跑」的设计都破坏这条前提。
 - **帧驱动路径上的登记与释放必须幂等：** `BundleCache.Tick()` 与 `HandleBase.Release` 每帧都可能被调用，未登记即 no-op；抛异常会打断整帧。
 - **同一资源只归属一个包：** 收集侧的 `ConsolidateSharedAssets` 保持该不变量，场景由 `SplitSceneBundles` 独立成包，脚本与着色器片段由 `CollectorAssetFilter` 排除——三条都是引擎拒绝整批构建的硬约束。
-- **跨切片包产物契约：** 哈希口径为 CRC32（8 位小写十六进制，比较时大小写不敏感）；包名是安全单段名，包产物文件名恰好等于包名；清单 v2 增加命名样式与包条目 CRC32 字段，并能读 v1（按 `BundleName` 与 0 补齐）。
+- **跨切片包产物契约：** 哈希口径为 CRC32（8 位小写十六进制，比较时大小写不敏感）；包名是安全单段名，包产物文件名恰好等于包名；清单 v3 的资源条目带独立包内加载键（`AssetEntry.AssetPath`，真机为小写完整资源路径），并能读 v1/v2（缺字段按展示名、`BundleName` 与 0 补齐；v1/v2 产物必须重新构建才能正确加载同名资源）。
+- **包内加载键必须唯一：** 同一包里允许存在同名资源，用文件名加载时引擎只返回其中一个、另一条寻址键静默拿错对象；构建期由 `ManifestWriter` 的包内键唯一性校验拦住这类回归，场景也经包体加载而不是按文件名直接开场景。
+- **包体字节只有一个供给口：** `IBundlePayloadProvider`（开始读取 → 轮询 → 放弃）。本地来源是「第一次轮询就完成」的特例；WebGL 与小游戏的内置目录是 URL，走异步取。供给方式按「内置目录是否为 URL」在运行时判定，不按条件编译分支——否则编辑器与真机会走出两条不同路径。
+- **包体解密只有一个入口：** `BundleCache.TryDecryptPayload`，对所有来源统一生效；不要在来源里再挂解密，挂两处会让沙盒来源被解密两次。
+- **宿主必须推两条驱动线：** `NextAssetSystem.Tick` 驱动每个包的加载准入/请求消费/延迟卸载；`AsyncOperationSystem`（自动或 `ManualTick`）只驱动提交到全局调度器的操作（`InstantiateAsync`、包级清理与回收）。只推一条，另一条上的操作永不完成；契约由 `DriverContractTests` 钉住。
 - **写盘安全边界：** 新增写盘入口必须先过 `BuildPaths.IsSafeToClean`；唯一例外是 `Assets/StreamingAssets/NextAsset/<包名>`。
 - **模块知识：** `Assets/NextAsset/Editor/Collector/CONTEXT.md` 与 `Assets/NextAsset/Editor/Build/CONTEXT.md` 是源码无法推导的模块局部事实，改动对应模块前先读。
