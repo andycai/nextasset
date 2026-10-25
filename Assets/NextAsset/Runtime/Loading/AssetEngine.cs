@@ -92,7 +92,7 @@ namespace NextAsset.Loading
                 return new ImmediateRequest(priority, "包创建请求创建失败: " + bundleName);
             }
 
-            native.priority = priority; // 优先级透传：本机 AssetBundleCreateRequest.priority
+            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleCreateRequest.priority
             return new NativeRequest(native, EEngineResultKind.Bundle, priority, null);
         }
 
@@ -113,7 +113,7 @@ namespace NextAsset.Loading
                 return new ImmediateRequest(priority, "资源加载请求创建失败: " + loadName);
             }
 
-            native.priority = priority; // 优先级透传：本机 AssetBundleRequest.priority
+            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
             return new NativeRequest(native, EEngineResultKind.Asset, priority, null);
         }
 
@@ -133,7 +133,7 @@ namespace NextAsset.Loading
                 return new ImmediateRequest(priority, "子资源加载请求创建失败: " + loadName);
             }
 
-            native.priority = priority; // 优先级透传：本机 AssetBundleRequest.priority
+            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
             return new NativeRequest(native, EEngineResultKind.SubAssets, priority, null);
         }
 
@@ -145,7 +145,7 @@ namespace NextAsset.Loading
                 return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
             }
 
-            native.priority = priority; // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
+            EnginePriority.Apply(native, priority); // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
             return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
         }
 
@@ -168,12 +168,33 @@ namespace NextAsset.Loading
         }
     }
 
+
+    /// <summary>
+    /// 本机异步请求的优先级透传。
+    /// 没有图形设备时（批处理 -nographics、无显卡服务器）引擎没有加载线程优先级可言，
+    /// 直接写 priority 会触发原生断言「Undefined thread priority」；此时跳过赋值，语义等价。
+    /// </summary>
+    internal static class EnginePriority
+    {
+        public static bool IsPrioritizable =>
+            UnityEngine.SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
+
+        public static void Apply(UnityEngine.AsyncOperation operation, int priority)
+        {
+            if (operation != null && IsPrioritizable)
+            {
+                operation.priority = priority;
+            }
+        }
+    }
+
     /// <summary>本机异步请求包装：Priority 直接读写底层 UnityEngine.AsyncOperation.priority。</summary>
     internal sealed class NativeRequest : IEngineRequest
     {
         private readonly UnityEngine.AsyncOperation m_Native;
         private readonly EEngineResultKind m_Kind;
         private readonly string m_ScenePath;
+        private int m_Priority;
 
         public NativeRequest(UnityEngine.AsyncOperation native, EEngineResultKind kind, int priority, string scenePath)
         {
@@ -185,8 +206,12 @@ namespace NextAsset.Loading
 
         public int Priority
         {
-            get => m_Native.priority;
-            set => m_Native.priority = value;
+            get => EnginePriority.IsPrioritizable ? m_Native.priority : m_Priority;
+            set
+            {
+                m_Priority = value;
+                EnginePriority.Apply(m_Native, value);
+            }
         }
 
         public bool IsDone => m_Native.isDone;
@@ -405,7 +430,7 @@ namespace NextAsset.Loading
                 return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
             }
 
-            native.priority = priority; // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
+            EnginePriority.Apply(native, priority); // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
             return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
         }
 

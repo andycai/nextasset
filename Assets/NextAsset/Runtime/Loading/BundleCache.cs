@@ -15,6 +15,7 @@ namespace NextAsset.Loading
         private readonly List<BundleLoader> m_Order = new List<BundleLoader>();
         private readonly LoadingSettings m_Settings;
         private readonly Func<double> m_Time;
+        private readonly IBundleDecryptor m_Decryptor;
         internal SharedWorkRegistry Registry { get; set; }
 
         public BundleCache(
@@ -23,7 +24,8 @@ namespace NextAsset.Loading
             IFileAccess writable,
             LoadingSettings settings,
             Func<double> timeProvider = null,
-            bool skipPayloadRead = false)
+            bool skipPayloadRead = false,
+            IBundleDecryptor decryptor = null)
         {
             Engine = engine;
             ReadOnly = readOnly;
@@ -31,7 +33,11 @@ namespace NextAsset.Loading
             m_Settings = settings ?? LoadingSettings.Default;
             m_Time = timeProvider ?? DefaultTime;
             SkipPayloadRead = skipPayloadRead;
+            m_Decryptor = decryptor;
         }
+
+        /// <summary>当前挂载的包解密器；为空表示包体按原样读取。</summary>
+        internal IBundleDecryptor Decryptor => m_Decryptor;
 
         /// <summary>为真时不读取包体字节（编辑器模拟模式不产生也不读取包体文件）。</summary>
         internal bool SkipPayloadRead { get; }
@@ -70,8 +76,39 @@ namespace NextAsset.Loading
             return loader;
         }
 
-        /// <summary>按包名从可写来源优先、只读来源兜底读取包体字节。</summary>
+        /// <summary>
+        /// 按包名从可写来源优先、只读来源兜底读取包体字节，再在唯一入口处解密。
+        /// 解密放在这里而不是各来源里：内置、沙盒、平台与编辑器来源都必须走同一处，
+        /// 否则「构建期加密、运行期漏配解密」只会在某些来源上表现为包创建失败。
+        /// </summary>
         internal bool TryReadPayload(string bundleName, out byte[] payload, out string error)
+        {
+            payload = null;
+            error = string.Empty;
+
+            if (!TryReadRawPayload(bundleName, out byte[] raw, out error))
+            {
+                return false;
+            }
+
+            if (m_Decryptor == null)
+            {
+                payload = raw;
+                return true;
+            }
+
+            if (m_Decryptor.TryDecrypt(bundleName, raw, out payload, out string decryptError) && payload != null)
+            {
+                return true;
+            }
+
+            payload = null;
+            error = "包解密失败（" + bundleName + "）："
+                + (string.IsNullOrEmpty(decryptError) ? "解密器未返回明文" : decryptError);
+            return false;
+        }
+
+        private bool TryReadRawPayload(string bundleName, out byte[] payload, out string error)
         {
             payload = null;
             error = string.Empty;

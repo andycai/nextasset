@@ -25,7 +25,8 @@ namespace NextAsset.Loading
             IFileAccess writable,
             IAssetEngine engine,
             LoadingSettings settings,
-            Func<double> timeProvider = null)
+            Func<double> timeProvider = null,
+            IBundleDecryptor bundleDecryptor = null)
         {
             PackageName = packageName ?? string.Empty;
             Mode = mode;
@@ -33,7 +34,7 @@ namespace NextAsset.Loading
             m_Settings = settings ?? LoadingSettings.Default;
             m_Engine = engine ?? CreateDefaultEngine(mode);
             Cache = new BundleCache(m_Engine, readOnly, writable, m_Settings, timeProvider,
-                mode == EPackageMode.EditorSimulation);
+                mode == EPackageMode.EditorSimulation, bundleDecryptor);
             Scheduler = new PriorityScheduler(m_Settings.RuntimeSettings, timeProvider)
             {
                 Registry = new SharedWorkRegistry(),

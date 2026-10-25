@@ -33,7 +33,8 @@ namespace NextAsset.Loading
             IAssetEngine engine,
             LoadingSettings settings,
             out ResourcePackage package,
-            out string error)
+            out string error,
+            IBundleDecryptor bundleDecryptor = null)
         {
             package = null;
             error = string.Empty;
@@ -50,7 +51,8 @@ namespace NextAsset.Loading
                 return false;
             }
 
-            package = new ResourcePackage(packageName, mode, manifest, readOnly, writable, engine, settings);
+            package = new ResourcePackage(
+                packageName, mode, manifest, readOnly, writable, engine, settings, null, bundleDecryptor);
             s_Packages[packageName] = package;
             return true;
         }
@@ -63,10 +65,11 @@ namespace NextAsset.Loading
             IFileAccess readOnly,
             IFileAccess writable,
             IAssetEngine engine,
-            LoadingSettings settings)
+            LoadingSettings settings,
+            IBundleDecryptor bundleDecryptor = null)
         {
             TryCreatePackage(packageName, mode, manifest, readOnly, writable, engine, settings,
-                out ResourcePackage package, out _);
+                out ResourcePackage package, out _, bundleDecryptor);
             return package;
         }
 

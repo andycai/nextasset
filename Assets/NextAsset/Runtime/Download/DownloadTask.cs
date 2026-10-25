@@ -80,6 +80,8 @@ namespace NextAsset.Download
         private int m_RetryAttempts;
         private double m_NextStartTime;
         private bool m_StaleArtifactsCleaned;
+        private double m_LastProgressAt;
+        private int m_LastObservedLength;
 
         public DownloadTask(
             DownloadRequest request,
@@ -286,6 +288,8 @@ namespace NextAsset.Download
             m_State = EDownloadTaskState.Transferring;
             m_Error = string.Empty;
             CleanupStaleArtifacts();
+            m_LastProgressAt = m_TimeProvider();
+            m_LastObservedLength = m_Content.Length;
             long startOffset = m_Content.Length;
             if (m_Backend.TryStart(m_Request.Url, startOffset, out string requestId, out string error))
             {
@@ -314,6 +318,11 @@ namespace NextAsset.Download
 
             ApplyProgress(progress);
             if (IsTerminal) { return; } // 进度应用已判定失败（如服务端偏移越界）时不得继续走校验与落盘分支。
+
+            if (DetectStall())
+            {
+                return;
+            }
             switch (progress.Status)
             {
                 case EDownloadBackendStatus.Pending:
@@ -409,6 +418,52 @@ namespace NextAsset.Download
             DeleteFileIfExists(TempPath);
             m_State = EDownloadTaskState.Succeeded;
             m_Error = string.Empty;
+        }
+
+
+        /// <summary>
+        /// 传输看门狗：连接半开时后端会一直报「进行中」而不报失败，任务将永远停在传输中。
+        /// 判定口径是「连续一段时间没有收到任何新字节」，而不是总时长——大包本来就可能下很久。
+        /// 判定后把结论交给既有重试逻辑，重试有上限、有退避，最终不会无限挂起。
+        /// </summary>
+        private bool DetectStall()
+        {
+            if (m_State != EDownloadTaskState.Transferring)
+            {
+                return false;
+            }
+
+            double now = m_TimeProvider();
+            if (m_Content.Length > m_LastObservedLength)
+            {
+                m_LastObservedLength = m_Content.Length;
+                m_LastProgressAt = now;
+            }
+
+            if (m_Settings.StallTimeoutSeconds > 0)
+            {
+                double idle = now - m_LastProgressAt;
+                if (idle > m_Settings.StallTimeoutSeconds)
+                {
+                    m_RequestId = DetachAndCancel();
+                    HandleTransferFailure("传输停滞：" + idle.ToString("0.0") + " 秒未收到新字节（上限 " + m_Settings.StallTimeoutSeconds.ToString("0.0") + " 秒）");
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>取消在途请求并返回空请求标识；看门狗与重试路径共用。</summary>
+        private string DetachAndCancel()
+        {
+            string requestId = m_RequestId;
+            if (requestId != null)
+            {
+                m_Backend.TryCancel(requestId, out _);
+            }
+
+            return null;
         }
 
         private void HandleTransferFailure(string error)

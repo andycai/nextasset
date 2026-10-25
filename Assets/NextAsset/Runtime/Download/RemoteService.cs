@@ -51,20 +51,51 @@ namespace NextAsset.Download
     }
 
     /// <summary>
-    /// 单次远端请求的公共骨架：发起、查询、失败传播与完成回调。
+    /// 单次远端请求的公共骨架：发起、查询、传输失败重试、停滞看门狗与完成回调。
     /// 版本号与清单两个原语共用同一生命周期，差异只在地址与完成后的处理。
     /// </summary>
+    /// <remarks>
+    /// 只重试传输层失败（发起、查询、后端报告失败、停滞超时）；响应体解析失败不重试——
+    /// 内容不对时重试同一个地址只会得到同一份坏内容，应把错误交给调用方。
+    /// </remarks>
     public abstract class RemoteRequestOperation : AsyncOperationBase
     {
+        /// <summary>默认重试次数与退避：与包体下载同一口径，避免两套「等多久」的心智模型。</summary>
+        public const int DefaultMaxRetries = 3;
+
         private readonly IDownloadBackend m_Backend;
         private readonly string m_Label;
+        private readonly int m_MaxRetries;
+        private readonly double[] m_BackoffSeconds;
+        private readonly double m_StallTimeoutSeconds;
+        private readonly Func<double> m_TimeProvider;
         private string m_RequestId;
+        private int m_Attempt;
+        private double m_NextAttemptAt;
+        private double m_AttemptStartedAt;
+        private double m_LastProgressAt;
+        private int m_LastObservedBytes;
 
-        protected RemoteRequestOperation(IDownloadBackend backend, string label)
+        protected RemoteRequestOperation(
+            IDownloadBackend backend,
+            string label,
+            int maxRetries = DefaultMaxRetries,
+            double[] backoffSeconds = null,
+            double stallTimeoutSeconds = 30.0,
+            Func<double> timeProvider = null)
         {
             m_Backend = backend ?? throw new ArgumentNullException(nameof(backend));
             m_Label = label ?? string.Empty;
+            m_MaxRetries = maxRetries < 0 ? 0 : maxRetries;
+            m_BackoffSeconds = backoffSeconds == null || backoffSeconds.Length == 0
+                ? new[] { 1.0, 2.0, 4.0 }
+                : (double[])backoffSeconds.Clone();
+            m_StallTimeoutSeconds = stallTimeoutSeconds;
+            m_TimeProvider = timeProvider ?? DefaultTime;
         }
+
+        /// <summary>当前是第几次尝试（0 表示首次）。</summary>
+        public int Attempt => m_Attempt;
 
         /// <summary>开始请求；重复调用无副作用。</summary>
         public void Begin()
@@ -80,38 +111,68 @@ namespace NextAsset.Download
 
         protected override void OnStart()
         {
+            StartAttempt();
+        }
+
+        private void StartAttempt()
+        {
+            double now = m_TimeProvider();
+            m_AttemptStartedAt = now;
+            m_LastProgressAt = now;
+            m_LastObservedBytes = 0;
+
             if (m_Backend.TryStart(BuildUrl(), 0L, out string requestId, out string error))
             {
                 m_RequestId = requestId;
                 return;
             }
 
-            SetFailed(m_Label + "请求发起失败：" + error);
+            m_RequestId = null;
+            ScheduleRetry("请求发起失败：" + error);
         }
 
         public void Tick()
         {
-            if (IsDone || m_RequestId == null)
+            if (IsDone)
             {
+                return;
+            }
+
+            if (m_RequestId == null)
+            {
+                // 退避等待中：到点后重新发起。
+                if (m_TimeProvider() >= m_NextAttemptAt)
+                {
+                    StartAttempt();
+                }
+
                 return;
             }
 
             if (!m_Backend.TryQuery(m_RequestId, out DownloadBackendProgress progress, out string queryError))
             {
-                m_RequestId = null;
-                SetFailed(m_Label + "请求查询失败：" + queryError);
+                CancelRequest();
+                ScheduleRetry("请求查询失败：" + queryError);
                 return;
             }
 
             if (progress.Status == EDownloadBackendStatus.Failed)
             {
-                m_RequestId = null;
-                SetFailed(m_Label + "请求失败：" + progress.Error);
+                CancelRequest();
+                ScheduleRetry("请求失败：" + progress.Error);
                 return;
             }
 
             if (progress.Status != EDownloadBackendStatus.Completed)
             {
+                ObserveProgress(progress.Data != null ? progress.Data.Length : 0);
+                if (IsStalled(out string stallError))
+                {
+                    CancelRequest();
+                    ScheduleRetry(stallError);
+                    return;
+                }
+
                 SetProgress(0.5f);
                 return;
             }
@@ -120,9 +181,69 @@ namespace NextAsset.Download
             OnCompleted(progress.Data);
         }
 
+        private void ObserveProgress(int bytes)
+        {
+            if (bytes <= m_LastObservedBytes)
+            {
+                return;
+            }
+
+            m_LastObservedBytes = bytes;
+            m_LastProgressAt = m_TimeProvider();
+        }
+
+        /// <summary>停滞判定：超过阈值没有任何新字节，说明连接已半开。</summary>
+        private bool IsStalled(out string error)
+        {
+            error = null;
+            if (m_StallTimeoutSeconds <= 0)
+            {
+                return false;
+            }
+
+            double idle = m_TimeProvider() - m_LastProgressAt;
+            if (idle <= m_StallTimeoutSeconds)
+            {
+                return false;
+            }
+
+            error = "传输停滞：" + idle.ToString("0.0") + " 秒未收到新字节（上限 "
+                + m_StallTimeoutSeconds.ToString("0.0") + " 秒）";
+            return true;
+        }
+
+        private void CancelRequest()
+        {
+            string requestId = m_RequestId;
+            m_RequestId = null;
+            if (requestId != null)
+            {
+                m_Backend.TryCancel(requestId, out _);
+            }
+        }
+
+        /// <summary>传输层失败后安排下一次尝试；次数耗尽才把操作判失败。</summary>
+        private void ScheduleRetry(string error)
+        {
+            if (m_Attempt >= m_MaxRetries)
+            {
+                SetFailed(m_Label + (m_Attempt == 0 ? "" : "（重试 " + m_Attempt + " 次后仍失败）") + "：" + error);
+                return;
+            }
+
+            double backoff = m_BackoffSeconds[Math.Min(m_Attempt, m_BackoffSeconds.Length - 1)];
+            m_Attempt++;
+            m_NextAttemptAt = m_TimeProvider() + backoff;
+        }
+
         protected override void OnUpdate()
         {
             Tick();
+        }
+
+        private static double DefaultTime()
+        {
+            return UnityEngine.Time.realtimeSinceStartupAsDouble;
         }
     }
 
@@ -131,8 +252,14 @@ namespace NextAsset.Download
     {
         private readonly RemoteService m_Service;
 
-        public RemoteVersionOperation(RemoteService service, IDownloadBackend backend)
-            : base(backend, "版本")
+        public RemoteVersionOperation(
+            RemoteService service,
+            IDownloadBackend backend,
+            int maxRetries = DefaultMaxRetries,
+            double[] backoffSeconds = null,
+            double stallTimeoutSeconds = 30.0,
+            Func<double> timeProvider = null)
+            : base(backend, "版本", maxRetries, backoffSeconds, stallTimeoutSeconds, timeProvider)
         {
             m_Service = service ?? throw new ArgumentNullException(nameof(service));
         }

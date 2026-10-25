@@ -25,6 +25,7 @@ namespace NextAsset.FileAccess
     /// <summary>
     /// 按运行模式装配来源组合：编辑器模拟使用编辑器来源；离线使用内置来源；
     /// 联机使用内置来源加沙盒来源，平台运行时用平台来源替换沙盒来源。
+    /// <para>包体解密不经过来源：来源只负责取字节，解密统一发生在加载器的读取入口。</para>
     /// </summary>
     public static class FileAccessFactory
     {
@@ -65,13 +66,9 @@ namespace NextAsset.FileAccess
                 return new PlatformFileAccess(platformBridge);
             }
 
-            var sandbox = new SandboxFileAccess(sandboxRoot, packageName);
-            if (decryptor != null)
-            {
-                sandbox.SetDecryptor(decryptor);
-            }
-
-            return sandbox;
+            // 包体解密不在这里挂载：所有来源的字节都在 BundleCache.TryReadPayload 的单一入口解密，
+            // 挂两处会导致沙盒来源被解密两次。
+            return new SandboxFileAccess(sandboxRoot, packageName);
         }
     }
 }

@@ -31,25 +31,16 @@ namespace NextAsset.Loading.PlayMode.Tests
         private static string FixtureRoot => Path.Combine(
             Path.GetDirectoryName(Application.dataPath), "Library", "NextAssetTestFixtures", "RealEngine");
 
+        /// <summary>加密夹具根目录：与明文夹具同样的资源，构建期用 XorEncryptor 加密包体。</summary>
+        private static string EncryptedFixtureRoot => Path.Combine(
+            Path.GetDirectoryName(Application.dataPath), "Library", "NextAssetTestFixtures", "RealEngineEncrypted");
+
         /// <summary>交付目录：构建管线把清单、版本记录与包体都写在这里。</summary>
         private static string FixtureDirectory => Path.Combine(FixtureRoot, PackageVersion);
 
-        /// <summary>
-        /// 批处理播放模式（-nographics）下 Unity 会从 AssetBundle.LoadFromMemoryAsync 抛出
-        /// 「Undefined thread priority」的原生 Assert 日志；它与被测行为无关，但会被测试框架判为失败。
-        /// 只在本夹具内忽略失败日志，其余断言仍然生效。
-        /// </summary>
-        [SetUp]
-        public void AllowEnvironmentAssertLogs()
-        {
-            LogAssert.ignoreFailingMessages = true;
-        }
+        private const byte XorKey = 0x5A;
 
-        [TearDown]
-        public void RestoreLogAssertions()
-        {
-            LogAssert.ignoreFailingMessages = false;
-        }
+        private static string EncryptedFixtureDirectory => Path.Combine(EncryptedFixtureRoot, PackageVersion);
 
         public void Setup()
         {
@@ -57,37 +48,10 @@ namespace NextAsset.Loading.PlayMode.Tests
             try
             {
                 CleanFixture();
+                BuildFixture(FixtureRoot, null);
 
-                CollectorConfig config = ScriptableObject.CreateInstance<CollectorConfig>();
-                CollectGroup group = config.AddGroup("duplicates");
-                group.CollectPath = FixtureFolder;
-                group.PackStrategy = EBundlePackStrategy.WholeFolder;
-                group.AddressRule = EAddressRule.PathWithoutExtension;
-
-                var context = new CollectorContext
-                {
-                    Source = new AssetDatabaseCollectorSource(Path.GetDirectoryName(Application.dataPath)),
-                };
-
-                var parameters = new BuildParameters
-                {
-                    Config = config,
-                    Context = context,
-                    PackageName = PackageName,
-                    PackageVersion = PackageVersion,
-                    OutputDirectory = FixtureRoot,
-                    BuildTarget = EditorUserBuildSettings.activeBuildTarget,
-                    Compression = EBundleCompression.LZ4,
-                    FileNameStyle = EFileNameStyle.BundleName,
-                    CleanOutput = true,
-                    ClearBuildCache = true,
-                };
-
-                BuildResult result = BuildRunner.Run(parameters, BuildPipelineCatalog.AssetBundleName);
-                if (!result.Success || result.Manifest == null)
-                {
-                    Assert.Fail("真机加载夹具构建失败：" + result.ErrorMessage);
-                }
+                // 加密夹具：构建期加密 + 运行期解密必须成对，否则包体无法被引擎识别。
+                BuildFixture(EncryptedFixtureRoot, new XorEncryptor(XorKey));
             }
             catch (Exception exception)
             {
@@ -108,12 +72,58 @@ namespace NextAsset.Loading.PlayMode.Tests
             {
                 Directory.Delete(FixtureRoot, true);
             }
+
+            if (Directory.Exists(EncryptedFixtureRoot))
+            {
+                Directory.Delete(EncryptedFixtureRoot, true);
+            }
         }
+
+#if UNITY_EDITOR
+        /// <summary>用真实收集与构建管线产出一个夹具；encryptor 为空表示不加密。</summary>
+        private static void BuildFixture(string root, IBundleEncryptor encryptor)
+        {
+            CollectorConfig config = ScriptableObject.CreateInstance<CollectorConfig>();
+            CollectGroup group = config.AddGroup("duplicates");
+            group.CollectPath = FixtureFolder;
+            group.PackStrategy = EBundlePackStrategy.WholeFolder;
+            group.AddressRule = EAddressRule.PathWithoutExtension;
+
+            var context = new CollectorContext
+            {
+                Source = new AssetDatabaseCollectorSource(Path.GetDirectoryName(Application.dataPath)),
+            };
+
+            var parameters = new BuildParameters
+            {
+                Config = config,
+                Context = context,
+                PackageName = PackageName,
+                PackageVersion = PackageVersion,
+                OutputDirectory = root,
+                BuildTarget = EditorUserBuildSettings.activeBuildTarget,
+                Compression = EBundleCompression.LZ4,
+                FileNameStyle = EFileNameStyle.BundleName,
+                CleanOutput = true,
+                ClearBuildCache = true,
+                BundleEncryptor = encryptor,
+            };
+
+            BuildResult result = BuildRunner.Run(parameters, BuildPipelineCatalog.AssetBundleName);
+            Assert.IsTrue(result.Success, "夹具构建失败：" + result.ErrorMessage);
+            Assert.IsNotNull(result.Manifest, "夹具构建未产出清单");
+        }
+#endif
 
         /// <summary>从夹具目录读回清单：版本记录 → 清单二进制，与运行期更新链路同一读法。</summary>
         private static PackageManifest LoadFixtureManifest(out string directory)
         {
-            directory = FixtureDirectory;
+            return LoadManifestFrom(FixtureDirectory, out directory);
+        }
+
+        private static PackageManifest LoadManifestFrom(string fixtureDirectory, out string directory)
+        {
+            directory = fixtureDirectory;
             Assert.IsTrue(Directory.Exists(directory), "夹具目录不存在：" + directory);
 
             var files = new BuiltinFileAccess(directory);
@@ -184,6 +194,111 @@ namespace NextAsset.Loading.PlayMode.Tests
             a.Release();
             b.Release();
             package.Destroy();
+        }
+
+        // 构建期加密 + 运行期解密必须成对：配对的密钥加载成功，错的密钥给出解密失败而不是「包创建失败」。
+        [UnityTest]
+        public IEnumerator AC3_EncryptedBuild_LoadsWithMatchingDecryptor()
+        {
+            PackageManifest manifest = LoadManifestFrom(EncryptedFixtureDirectory, out string directory);
+            Assert.IsTrue(manifest.Assets.Length >= 1, "加密夹具应至少包含一个资源");
+
+            // 先证明夹具确实是密文：未挂解密器时引擎无法识别包体。
+            // 这条负向路径必然让引擎打一条解压失败的错误日志，先在本地声明期望，避免它被判为未处理日志。
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Failed to decompress data"));
+
+            var files = new BuiltinFileAccess(directory);
+            var withoutDecryptor = new ResourcePackage(
+                "enc-plain", EPackageMode.Offline, manifest, files, null, null, LoadingSettings.Default);
+            AssetHandle plainHandle = withoutDecryptor.LoadAssetAsync(manifest.Assets[0].Address, typeof(Texture2D), 100);
+            yield return Pump(withoutDecryptor, plainHandle);
+            Assert.IsTrue(plainHandle.IsFailed, "未挂解密器时加密包体不应加载成功");
+            withoutDecryptor.Destroy();
+            plainHandle.Release();
+
+            var withDecryptor = new ResourcePackage(
+                "enc-ok", EPackageMode.Offline, manifest, files, null, null, LoadingSettings.Default, null,
+                new XorDecryptor(XorKey));
+            AssetHandle okHandle = withDecryptor.LoadAssetAsync(manifest.Assets[0].Address, typeof(Texture2D), 100);
+            yield return Pump(withDecryptor, okHandle);
+            Assert.IsTrue(okHandle.IsSucceeded, okHandle.Error);
+            Assert.IsNotNull(okHandle.Asset);
+            okHandle.Release();
+            withDecryptor.Destroy();
+        }
+
+        // 错误的密钥必须给出可辨识的解密失败，而不是笼统的「包创建失败」。
+        [UnityTest]
+        public IEnumerator AC4_EncryptedBuild_WrongKey_ReportsDecryptFailure()
+        {
+            PackageManifest manifest = LoadManifestFrom(EncryptedFixtureDirectory, out string directory);
+            var files = new BuiltinFileAccess(directory);
+            var package = new ResourcePackage(
+                "enc-bad", EPackageMode.Offline, manifest, files, null, null, LoadingSettings.Default, null,
+                new FailingDecryptor());
+            AssetHandle handle = package.LoadAssetAsync(manifest.Assets[0].Address, typeof(Texture2D), 100);
+            yield return Pump(package, handle);
+
+            Assert.IsTrue(handle.IsFailed);
+            StringAssert.Contains("包解密失败", handle.Error);
+            handle.Release();
+            package.Destroy();
+        }
+
+        /// <summary>测试用异或加解密：只用于证明「构建期加密 ↔ 运行期解密」的装配是通的。</summary>
+        private sealed class XorEncryptor : IBundleEncryptor
+        {
+            private readonly byte m_Key;
+
+            public XorEncryptor(byte key)
+            {
+                m_Key = key;
+            }
+
+            public string DisplayName => "TestXor";
+
+            public byte[] Encrypt(byte[] data)
+            {
+                var result = new byte[data.Length];
+                for (int i = 0; i < data.Length; i++)
+                {
+                    result[i] = (byte)(data[i] ^ m_Key);
+                }
+
+                return result;
+            }
+        }
+
+        private sealed class XorDecryptor : IBundleDecryptor
+        {
+            private readonly byte m_Key;
+
+            public XorDecryptor(byte key)
+            {
+                m_Key = key;
+            }
+
+            public bool TryDecrypt(string bundleName, byte[] cipher, out byte[] plain, out string error)
+            {
+                plain = new byte[cipher.Length];
+                for (int i = 0; i < cipher.Length; i++)
+                {
+                    plain[i] = (byte)(cipher[i] ^ m_Key);
+                }
+
+                error = string.Empty;
+                return true;
+            }
+        }
+
+        private sealed class FailingDecryptor : IBundleDecryptor
+        {
+            public bool TryDecrypt(string bundleName, byte[] cipher, out byte[] plain, out string error)
+            {
+                plain = null;
+                error = "测试用解密器拒绝解密";
+                return false;
+            }
         }
 
         private static IEnumerator Pump(ResourcePackage package, params HandleBase[] handles)

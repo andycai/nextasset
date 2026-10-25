@@ -22,8 +22,12 @@ namespace NextAsset.Download
             IDownloadBackend backend,
             IFileAccess writable,
             IManifestDecryptor decryptor = null,
-            ManifestReadOptions options = null)
-            : base(backend, "清单")
+            ManifestReadOptions options = null,
+            int maxRetries = DefaultMaxRetries,
+            double[] backoffSeconds = null,
+            double stallTimeoutSeconds = 30.0,
+            Func<double> timeProvider = null)
+            : base(backend, "清单", maxRetries, backoffSeconds, stallTimeoutSeconds, timeProvider)
         {
             m_Service = service ?? throw new ArgumentNullException(nameof(service));
             m_Version = string.IsNullOrEmpty(version) ? throw new ArgumentException("版本号不得为空", nameof(version)) : version;
