@@ -26,7 +26,8 @@ namespace NextAsset.Loading
             IAssetEngine engine,
             LoadingSettings settings,
             Func<double> timeProvider = null,
-            IBundleDecryptor bundleDecryptor = null)
+            IBundleDecryptor bundleDecryptor = null,
+            IBundlePayloadProvider payloadProvider = null)
         {
             PackageName = packageName ?? string.Empty;
             Mode = mode;
@@ -35,6 +36,10 @@ namespace NextAsset.Loading
             m_Engine = engine ?? CreateDefaultEngine(mode);
             Cache = new BundleCache(m_Engine, readOnly, writable, m_Settings, timeProvider,
                 mode == EPackageMode.EditorSimulation, bundleDecryptor);
+            if (payloadProvider != null)
+            {
+                Cache.PayloadProvider = payloadProvider;
+            }
             Scheduler = new PriorityScheduler(m_Settings.RuntimeSettings, timeProvider)
             {
                 Registry = new SharedWorkRegistry(),

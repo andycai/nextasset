@@ -45,16 +45,48 @@ namespace NextAsset.Platforms
             return true;
         }
 
+        /// <summary>
+        /// 写入进入浏览器内存缓存，不落盘（WebGL 没有可写的本地文件系统）。
+        /// 下载校验通过的包体因此可以在本次会话内被加载，刷新页面后需要重新下载——
+        /// 这是平台约束，不是实现缺陷；要跨会话保留只能靠 IndexedDB，属于平台侧扩展。
+        /// </summary>
         public bool TryWriteAllBytes(string path, byte[] data, out string error)
         {
-            error = "WebGL 不提供本地持久化写入，包体不落盘";
-            return false;
+            string normalized = PathUtility.Normalize(path);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                error = "路径不得为空";
+                return false;
+            }
+
+            if (data == null)
+            {
+                error = "写入数据为空";
+                return false;
+            }
+
+            m_Cache[normalized] = (byte[])data.Clone();
+            error = string.Empty;
+            return true;
         }
 
         public bool TryDelete(string path, out string error)
         {
-            error = "WebGL 不提供本地持久化写入，包体不落盘";
-            return false;
+            string normalized = PathUtility.Normalize(path);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                error = "路径不得为空";
+                return false;
+            }
+
+            if (!m_Cache.Remove(normalized))
+            {
+                error = "文件不存在: " + normalized;
+                return false;
+            }
+
+            error = string.Empty;
+            return true;
         }
 
         public bool TryListFiles(string path, out string[] files, out string error)

@@ -16,6 +16,7 @@ namespace NextAsset.Loading
         private readonly IPlatformBridge m_PlatformBridge;
         private readonly IManifestDecryptor m_Decryptor;
         private readonly IBundleDecryptor m_BundleDecryptor;
+        private readonly IBundlePayloadProvider m_PayloadProvider;
         private readonly LoadingSettings m_Settings;
 
         /// <param name="decryptor">清单解密器：只作用于清单字节。</param>
@@ -30,7 +31,8 @@ namespace NextAsset.Loading
             IPlatformBridge platformBridge,
             IManifestDecryptor decryptor,
             LoadingSettings settings = null,
-            IBundleDecryptor bundleDecryptor = null)
+            IBundleDecryptor bundleDecryptor = null,
+            IBundlePayloadProvider payloadProvider = null)
         {
             m_PackageName = packageName ?? string.Empty;
             m_Mode = mode;
@@ -38,6 +40,7 @@ namespace NextAsset.Loading
             m_PlatformBridge = platformBridge;
             m_Decryptor = decryptor;
             m_BundleDecryptor = bundleDecryptor;
+            m_PayloadProvider = payloadProvider;
             m_Settings = settings ?? LoadingSettings.Default;
         }
 
@@ -76,8 +79,13 @@ namespace NextAsset.Loading
                 return;
             }
 
+            // WebGL 与小游戏平台的内置包体是 URL，必须换成异步 URL 供给；其余平台沿用本地同步读取。
+            IBundlePayloadProvider payloadProvider = m_PayloadProvider
+                ?? PayloadProviders.CreateFor(m_Mode, m_PackageName, bridge, set);
+
             Package = NextAssetSystem.CreatePackage(
-                m_PackageName, m_Mode, manifest, set.ReadOnly, set.Writable, null, m_Settings, m_BundleDecryptor);
+                m_PackageName, m_Mode, manifest, set.ReadOnly, set.Writable, null, m_Settings,
+                m_BundleDecryptor, payloadProvider);
             SetSucceeded();
         }
     }

@@ -3,7 +3,9 @@ using NextAsset.AsyncOperation;
 namespace NextAsset.Loading
 {
     /// <summary>
-    /// 包加载异步操作：占用一个磁盘加载准入槽位，读取包体字节并创建本机包对象。
+    /// 包加载异步操作：占用一个磁盘加载准入槽位，取回包体字节并创建本机包对象。
+    /// 取字节走 <see cref="IBundlePayloadProvider"/>：本地来源第一次轮询就完成，
+    /// WebGL 与小游戏平台则跨帧等待 URL 请求，加载器本身不需要区分两者。
     /// 引擎请求的优先级取自包加载器的有效优先级，绝不使用固定常量。
     /// </summary>
     public sealed class LoadBundleOperation : AsyncOperationBase
@@ -11,6 +13,8 @@ namespace NextAsset.Loading
         private readonly BundleCache m_Cache;
         private readonly BundleLoader m_Loader;
         private IEngineRequest m_BundleRequest;
+        private object m_FetchHandle;
+        private bool m_PayloadReady;
 
         public LoadBundleOperation(BundleCache cache, BundleLoader loader, int priority)
         {
@@ -39,29 +43,88 @@ namespace NextAsset.Loading
                 return;
             }
 
-            byte[] payload = null;
-            if (!m_Cache.SkipPayloadRead)
+            if (m_Cache.SkipPayloadRead)
             {
-                if (!m_Cache.TryReadPayload(m_Loader.FileName, out payload, out string error))
-                {
-                    m_Loader.IsFailed = true;
-                    m_Loader.Error = error;
-                    SetFailed(error);
-                    return;
-                }
-
-                m_Cache.MarkDiskRead();
+                CreateBundle(null);
+                return;
             }
 
+            IBundlePayloadProvider provider = m_Cache.PayloadProvider;
+            if (provider == null)
+            {
+                FailLoader("未配置包体字节来源");
+                return;
+            }
+
+            m_FetchHandle = provider.BeginFetch(m_Loader.FileName);
+            PollPayload();
+        }
+
+        protected override void OnUpdate()
+        {
+            if (IsDone)
+            {
+                return;
+            }
+
+            if (!m_PayloadReady)
+            {
+                PollPayload();
+                return;
+            }
+
+            if (m_BundleRequest != null && m_BundleRequest.IsDone)
+            {
+                Finish();
+            }
+        }
+
+        /// <summary>轮询一次字节供给；就绪后立刻创建包体，失败则把结论写回加载器。</summary>
+        private void PollPayload()
+        {
+            IBundlePayloadProvider provider = m_Cache.PayloadProvider;
+            if (provider == null || m_FetchHandle == null)
+            {
+                FailLoader("未配置包体字节来源");
+                return;
+            }
+
+            EPayloadFetchStatus status = provider.TryTake(m_FetchHandle, out byte[] raw, out string error);
+            if (status == EPayloadFetchStatus.Pending)
+            {
+                return;
+            }
+
+            object handle = m_FetchHandle;
+            m_FetchHandle = null;
+
+            if (status == EPayloadFetchStatus.Failed)
+            {
+                provider.Abandon(handle);
+                FailLoader(string.IsNullOrEmpty(error) ? "包体读取失败: " + m_Loader.FileName : error);
+                return;
+            }
+
+            if (!m_Cache.TryDecryptPayload(m_Loader.FileName, raw, out byte[] payload, out string decryptError))
+            {
+                FailLoader(decryptError);
+                return;
+            }
+
+            m_Cache.MarkDiskRead();
+            m_PayloadReady = true;
+            CreateBundle(payload);
+        }
+
+        private void CreateBundle(byte[] payload)
+        {
             m_Loader.ParseCount++;
             m_Loader.UnloadAt = double.PositiveInfinity;
 
             m_BundleRequest = m_Cache.Engine.CreateBundle(m_Loader.BundleName, payload, m_Loader.RefreshPriority());
             if (m_BundleRequest == null)
             {
-                m_Loader.IsFailed = true;
-                m_Loader.Error = "包创建请求创建失败: " + m_Loader.BundleName;
-                SetFailed(m_Loader.Error);
+                FailLoader("包创建请求创建失败: " + m_Loader.BundleName);
                 return;
             }
 
@@ -71,26 +134,18 @@ namespace NextAsset.Loading
             }
         }
 
-        protected override void OnUpdate()
+        private void FailLoader(string error)
         {
-            if (m_BundleRequest == null || IsDone)
-            {
-                return;
-            }
-
-            if (m_BundleRequest.IsDone)
-            {
-                Finish();
-            }
+            m_Loader.IsFailed = true;
+            m_Loader.Error = error;
+            SetFailed(error);
         }
 
         private void Finish()
         {
             if (!m_BundleRequest.IsSucceeded)
             {
-                m_Loader.IsFailed = true;
-                m_Loader.Error = string.IsNullOrEmpty(m_BundleRequest.Error) ? "包创建失败" : m_BundleRequest.Error;
-                SetFailed(m_Loader.Error);
+                FailLoader(string.IsNullOrEmpty(m_BundleRequest.Error) ? "包创建失败" : m_BundleRequest.Error);
                 return;
             }
 

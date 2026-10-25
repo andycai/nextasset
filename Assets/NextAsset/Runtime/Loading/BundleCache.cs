@@ -18,6 +18,12 @@ namespace NextAsset.Loading
         private readonly IBundleDecryptor m_Decryptor;
         internal SharedWorkRegistry Registry { get; set; }
 
+        /// <summary>
+        /// 字节供给端口：默认由本地文件来源同步读取；WebGL 与小游戏平台注入异步 URL 读取。
+        /// 把它放在缓存上而不是来源里，是因为「同步读文件」与「异步取 URL」在这两类平台上是同一件事的两面。
+        /// </summary>
+        internal IBundlePayloadProvider PayloadProvider { get; set; }
+
         public BundleCache(
             IAssetEngine engine,
             IFileAccess readOnly,
@@ -34,6 +40,7 @@ namespace NextAsset.Loading
             m_Time = timeProvider ?? DefaultTime;
             SkipPayloadRead = skipPayloadRead;
             m_Decryptor = decryptor;
+            PayloadProvider = new FileAccessPayloadProvider(readOnly, writable);
         }
 
         /// <summary>当前挂载的包解密器；为空表示包体按原样读取。</summary>
@@ -77,63 +84,27 @@ namespace NextAsset.Loading
         }
 
         /// <summary>
-        /// 按包名从可写来源优先、只读来源兜底读取包体字节，再在唯一入口处解密。
-        /// 解密放在这里而不是各来源里：内置、沙盒、平台与编辑器来源都必须走同一处，
+        /// 解密唯一入口：把原始字节变成可交给引擎的明文。所有来源都必须经过这里，
         /// 否则「构建期加密、运行期漏配解密」只会在某些来源上表现为包创建失败。
         /// </summary>
-        internal bool TryReadPayload(string bundleName, out byte[] payload, out string error)
+        internal bool TryDecryptPayload(string bundleName, byte[] raw, out byte[] payload, out string error)
         {
-            payload = null;
+            payload = raw;
             error = string.Empty;
-
-            if (!TryReadRawPayload(bundleName, out byte[] raw, out error))
+            if (m_Decryptor == null || raw == null)
             {
-                return false;
+                return raw != null;
             }
 
-            if (m_Decryptor == null)
+            if (m_Decryptor.TryDecrypt(bundleName, raw, out byte[] plain, out string decryptError) && plain != null)
             {
-                payload = raw;
-                return true;
-            }
-
-            if (m_Decryptor.TryDecrypt(bundleName, raw, out payload, out string decryptError) && payload != null)
-            {
+                payload = plain;
                 return true;
             }
 
             payload = null;
             error = "包解密失败（" + bundleName + "）："
                 + (string.IsNullOrEmpty(decryptError) ? "解密器未返回明文" : decryptError);
-            return false;
-        }
-
-        private bool TryReadRawPayload(string bundleName, out byte[] payload, out string error)
-        {
-            payload = null;
-            error = string.Empty;
-
-            if (Writable != null)
-            {
-                FileAccessResult<byte[]> writable = Writable.ReadAllBytes(bundleName);
-                if (writable.Success && writable.Value != null)
-                {
-                    payload = writable.Value;
-                    return true;
-                }
-            }
-
-            if (ReadOnly != null)
-            {
-                FileAccessResult<byte[]> readOnly = ReadOnly.ReadAllBytes(bundleName);
-                if (readOnly.Success && readOnly.Value != null)
-                {
-                    payload = readOnly.Value;
-                    return true;
-                }
-            }
-
-            error = "包体不存在: " + bundleName;
             return false;
         }
 
