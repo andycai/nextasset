@@ -185,6 +185,29 @@ namespace NextAsset.Loading
             return unloaded;
         }
 
+        /// <summary>
+        /// 释放全部包体，返回被释放的加载器个数。
+        /// 与 <see cref="ForceUnloadUnused"/> 的区别是它不看重引用计数：调用方必须已经释放全部句柄
+        /// （销毁包、清理缓存都是这种场景），否则在用资源会变成悬空引用。
+        /// </summary>
+        internal int ReleaseAll()
+        {
+            int released = 0;
+            for (int i = 0; i < m_Order.Count; i++)
+            {
+                BundleLoader loader = m_Order[i];
+                if (loader.IsUnloaded)
+                {
+                    continue;
+                }
+
+                Unload(loader);
+                released++;
+            }
+
+            return released;
+        }
+
         /// <summary>强制清理：无视时间窗回收全部引用计数为零的包，返回回收个数。</summary>
         public int ForceUnloadUnused()
         {

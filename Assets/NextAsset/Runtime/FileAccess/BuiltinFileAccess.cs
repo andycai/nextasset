@@ -10,6 +10,9 @@ namespace NextAsset.FileAccess
             m_RootPath = rootPath;
         }
 
+        /// <summary>基类列举根目录时需要物理根路径。</summary>
+        protected override string RootPath => m_RootPath;
+
         protected override bool TryResolve(string path, out string resolved, out string error)
         {
             return TryResolveUnderRoot(m_RootPath, path, out resolved, out error);

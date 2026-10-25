@@ -308,6 +308,56 @@ namespace NextAsset.Loading
             return remaining > 0 ? remaining : 0L;
         }
 
+        /// <summary>
+        /// 清理缓存：按范围释放内存中的包体与资源、按需删除磁盘上不再被清单引用的包体文件。
+        /// </summary>
+        public ClearCacheOperation ClearCacheAsync(ECacheClearScope scope = ECacheClearScope.MemoryAndDisk)
+        {
+            var operation = new ClearCacheOperation(this, scope);
+            NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "clear:" + PackageName);
+            return operation;
+        }
+
+        /// <summary>回收未使用资源：释放引用归零的包体并让引擎回收不可达的资源对象。</summary>
+        public UnloadUnusedAssetsOperation UnloadUnusedAssetsAsync(int maxLoopCount = UnloadUnusedAssetsOperation.DefaultMaxLoopCount)
+        {
+            var operation = new UnloadUnusedAssetsOperation(this, maxLoopCount);
+            NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "unload-unused:" + PackageName);
+            return operation;
+        }
+
+        /// <summary>释放全部包体（含仍被引用的）；销毁包与清理缓存共用。</summary>
+        internal int ReleaseAllBundles()
+        {
+            return Cache.ReleaseAll();
+        }
+
+        /// <summary>该文件名是否仍被当前清单引用：清理磁盘时不能删掉在用的包体。</summary>
+        internal bool IsFileNameInUse(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName) || Manifest == null)
+            {
+                return false;
+            }
+
+            BundleEntry[] bundles = Manifest.Bundles;
+            for (int i = 0; i < bundles.Length; i++)
+            {
+                BundleEntry bundle = bundles[i];
+                if (bundle == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(bundle.GetFileName(Manifest.OutputNameStyle), fileName, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public int ForceUnloadUnused()
         {
             return Cache.ForceUnloadUnused();

@@ -148,9 +148,29 @@ namespace NextAsset.FileAccess
             return FileAccessResult.Fail(ReadOnlyError);
         }
 
+        /// <summary>
+        /// 列出来源内的文件。空路径、"." 与 "/" 均表示来源根目录——清理缓存需要枚举整个来源，
+        /// 而这不该迫使调用方知道根目录的内部表示。
+        /// </summary>
         public IReadOnlyList<string> ListFiles(string path)
         {
-            if (!TryResolve(path, out string resolved, out _) || !Directory.Exists(resolved))
+            string normalized = PathUtility.Normalize(path);
+            bool atRoot = string.IsNullOrEmpty(normalized);
+            string resolved;
+            if (atRoot)
+            {
+                resolved = RootPath;
+                if (string.IsNullOrEmpty(resolved))
+                {
+                    return Array.Empty<string>();
+                }
+            }
+            else if (!TryResolve(path, out resolved, out _))
+            {
+                return Array.Empty<string>();
+            }
+
+            if (!Directory.Exists(resolved))
             {
                 return Array.Empty<string>();
             }
@@ -186,6 +206,9 @@ namespace NextAsset.FileAccess
                 return FileAccessResult<long>.Fail(exception.Message);
             }
         }
+
+        /// <summary>来源根目录的物理路径；没有物理根的来源返回空串。</summary>
+        protected virtual string RootPath => string.Empty;
 
         /// <summary>把来源内相对路径规整并定位到 <paramref name="root"/> 之下；越出根目录返回失败。</summary>
         protected static bool TryResolveUnderRoot(string root, string path, out string resolved, out string error)
