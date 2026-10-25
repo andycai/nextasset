@@ -112,6 +112,17 @@ namespace NextAsset.Download
             }
         }
 
+        /// <summary>
+        /// 归档已终结的任务：从任务表与调度表移除历史条目，统计仍保留（失败清单可查）。
+        /// 长会话里每次热更都会积一批任务，调用方在更新结束后调一次即可。
+        /// </summary>
+        public int ArchiveCompleted()
+        {
+            int archived = Registry.ArchiveTerminal();
+            Scheduler.PruneTerminal();
+            return archived;
+        }
+
         /// <summary>推进一帧调度并刷新聚合进度与完成状态。</summary>
         public void Tick()
         {

@@ -16,6 +16,16 @@ namespace NextAsset.Download
         private readonly IManifestDecryptor m_Decryptor;
         private readonly ManifestReadOptions m_Options;
 
+        /// <summary>
+        /// 期望的清单哈希（构建产物 `<包名>_<版本>.hash` 的内容，即清单二进制的 CRC32）。
+        /// 非空时会在落地前比对：只靠清单尾部自带的 CRC32 不足以发现整份清单被替换，
+        /// 因为任何人都能对替换后的内容重算 CRC。
+        /// </summary>
+        public string ExpectedHash { get; set; }
+
+        /// <summary>实际收到的清单哈希（小写十六进制）；未计算时为空。</summary>
+        public string ActualHash { get; private set; } = string.Empty;
+
         public UpdateManifestOperation(
             RemoteService service,
             string version,
@@ -46,6 +56,15 @@ namespace NextAsset.Download
 
         protected override void OnCompleted(byte[] data)
         {
+            ActualHash = NextAsset.Utility.CRC32.Compute(data).ToString("x8");
+            if (!string.IsNullOrEmpty(ExpectedHash)
+                && !string.Equals(ActualHash, ExpectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                // 哈希不符时连解析都不做：内容不可信的清单没有解析价值，更不该落地。
+                SetFailed("清单哈希不符：期望 " + ExpectedHash + "，实际 " + ActualHash);
+                return;
+            }
+
             if (!ManifestDeserializer.TryRead(data, BuildReadOptions(), out PackageManifest manifest, out string readError))
             {
                 SetFailed(readError);

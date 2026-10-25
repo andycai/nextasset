@@ -39,6 +39,17 @@ namespace NextAsset.Download
             return BaseUrl + "/" + PackageFileNaming.GetManifestBinaryFileName(PackageName, version);
         }
 
+        /// <summary>包哈希地址：`{Base}/{包名}_{版本}.hash`，内容是清单二进制的 CRC32。</summary>
+        public string GetPackageHashUrl(string version)
+        {
+            if (string.IsNullOrEmpty(version))
+            {
+                throw new ArgumentException("版本号不得为空", nameof(version));
+            }
+
+            return BaseUrl + "/" + PackageFileNaming.GetPackageHashFileName(PackageName, version);
+        }
+
         public string GetBundleUrl(string bundleName)
         {
             if (string.IsNullOrEmpty(bundleName))

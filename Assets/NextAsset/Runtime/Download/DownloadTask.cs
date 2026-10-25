@@ -749,6 +749,30 @@ namespace NextAsset.Download
             return task;
         }
 
+        /// <summary>
+        /// 归档已终结的任务：从登记表移除其条目，但不从统计里删除——失败清单还要能被人看到。
+        /// 长会话里每次热更都会新增一批任务，不归档会让每帧遍历成本随时间线性增长。
+        /// </summary>
+        public int ArchiveTerminal()
+        {
+            int archived = 0;
+            for (int i = m_Order.Count - 1; i >= 0; i--)
+            {
+                // 只按「是否终结」判定：终结任务的请求者计数已无意义，留着会让表永远清不掉。
+                DownloadTask task = m_Order[i];
+                if (!task.IsTerminal)
+                {
+                    continue;
+                }
+
+                m_Tasks.Remove(task.BundleName);
+                m_Order.RemoveAt(i);
+                archived++;
+            }
+
+            return archived;
+        }
+
         public bool Release(string bundleName, string requesterId)
         {
             return !string.IsNullOrEmpty(bundleName)

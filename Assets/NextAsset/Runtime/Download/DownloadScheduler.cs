@@ -211,6 +211,27 @@ namespace NextAsset.Download
             RecycleTerminated();
         }
 
+        /// <summary>
+        /// 丢弃已终结任务的调度条目（它们既不在待启动也不在执行中）。
+        /// 与 <see cref="DownloadTaskRegistry.ArchiveTerminal"/> 配对使用，避免历史条目拖慢每帧重算。
+        /// </summary>
+        public int PruneTerminal()
+        {
+            int pruned = 0;
+            for (int i = m_Items.Count - 1; i >= 0; i--)
+            {
+                if (!m_Items[i].Task.IsTerminal)
+                {
+                    continue;
+                }
+
+                m_Items.RemoveAt(i);
+                pruned++;
+            }
+
+            return pruned;
+        }
+
         private void RecycleTerminated()
         {
             for (int i = m_Pending.Count - 1; i >= 0; i--)
