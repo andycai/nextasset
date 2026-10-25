@@ -14,6 +14,9 @@ namespace NextAsset.Loading
     public sealed class ResourcePackage
     {
         private readonly Dictionary<string, ProviderBase> m_ProvidersByKey = new Dictionary<string, ProviderBase>(StringComparer.Ordinal);
+
+        /// <summary>ResolvePending 与 Destroy 的复用缓冲区：后者每帧都可能遍历全部提供者。</summary>
+        private readonly List<ProviderBase> m_ProviderBuffer = new List<ProviderBase>();
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
 
@@ -358,6 +361,12 @@ namespace NextAsset.Loading
             return false;
         }
 
+        /// <summary>当前状态转储：供工单与日志使用；不含本地绝对路径。</summary>
+        public string DumpState(bool failuresOnly = false)
+        {
+            return PackageDiagnostics.Dump(this, failuresOnly);
+        }
+
         public int ForceUnloadUnused()
         {
             return Cache.ForceUnloadUnused();
@@ -380,7 +389,13 @@ namespace NextAsset.Loading
         /// <summary>销毁包：释放该包全部提供者与包加载器，不影响其他包。</summary>
         public void Destroy()
         {
-            var providers = new List<ProviderBase>(m_ProvidersByKey.Values);
+            m_ProviderBuffer.Clear();
+            foreach (ProviderBase provider in m_ProvidersByKey.Values)
+            {
+                m_ProviderBuffer.Add(provider);
+            }
+
+            var providers = m_ProviderBuffer;
             for (int i = 0; i < providers.Count; i++)
             {
                 var handles = new List<HandleBase>(providers[i].Handles);
@@ -414,15 +429,23 @@ namespace NextAsset.Loading
 
         private void ResolvePending()
         {
-            var snapshot = new List<ProviderBase>(m_ProvidersByKey.Values);
-            for (int i = 0; i < snapshot.Count; i++)
+            // 复用缓冲区：宿主每帧调用，不能每帧 new 一个列表。
+            m_ProviderBuffer.Clear();
+            foreach (ProviderBase provider in m_ProvidersByKey.Values)
             {
-                snapshot[i].TryResolveRequest();
-                if (snapshot[i].IsDestroyed)
+                m_ProviderBuffer.Add(provider);
+            }
+
+            for (int i = 0; i < m_ProviderBuffer.Count; i++)
+            {
+                m_ProviderBuffer[i].TryResolveRequest();
+                if (m_ProviderBuffer[i].IsDestroyed)
                 {
-                    m_ProvidersByKey.Remove(snapshot[i].ShareKey);
+                    m_ProvidersByKey.Remove(m_ProviderBuffer[i].ShareKey);
                 }
             }
+
+            m_ProviderBuffer.Clear();
         }
 
         private static IAssetEngine CreateDefaultEngine(EPackageMode mode)

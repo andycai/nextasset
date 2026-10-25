@@ -11,6 +11,12 @@ namespace NextAsset.Loading
         private static readonly Dictionary<string, ResourcePackage> s_Packages =
             new Dictionary<string, ResourcePackage>(StringComparer.Ordinal);
 
+        /// <summary>
+        /// 遍历用的复用缓冲区：Tick 与 DestroyAll 每帧调用，不能每次 new 一个列表。
+        /// 复用它意味着这两个方法不可重入——它们本来就只在主线程的同一帧里被调用。
+        /// </summary>
+        private static readonly List<ResourcePackage> s_TickBuffer = new List<ResourcePackage>();
+
         public static int PackageCount => s_Packages.Count;
 
         public static ResourcePackage GetPackage(string packageName)
@@ -89,19 +95,37 @@ namespace NextAsset.Loading
 
         public static void DestroyAll()
         {
-            foreach (KeyValuePair<string, ResourcePackage> pair in new List<KeyValuePair<string, ResourcePackage>>(s_Packages))
+            CopyPackagesToBuffer();
+            for (int i = 0; i < s_TickBuffer.Count; i++)
             {
-                pair.Value.Destroy();
+                s_TickBuffer[i].Destroy();
             }
 
+            s_TickBuffer.Clear();
             s_Packages.Clear();
         }
 
         public static void Tick()
         {
-            foreach (KeyValuePair<string, ResourcePackage> pair in new List<KeyValuePair<string, ResourcePackage>>(s_Packages))
+            CopyPackagesToBuffer();
+            for (int i = 0; i < s_TickBuffer.Count; i++)
             {
-                pair.Value.Tick();
+                s_TickBuffer[i].Tick();
+            }
+
+            s_TickBuffer.Clear();
+        }
+
+        /// <summary>
+        /// 把当前包复制到复用缓冲区：Tick 过程中包可能被销毁（回调里 Destroy),
+        /// 直接遍历字典会在修改时抛异常，因此先快照——但快照本身不能每帧分配。
+        /// </summary>
+        private static void CopyPackagesToBuffer()
+        {
+            s_TickBuffer.Clear();
+            foreach (ResourcePackage package in s_Packages.Values)
+            {
+                s_TickBuffer.Add(package);
             }
         }
     }
