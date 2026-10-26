@@ -2,6 +2,8 @@
 
 面向 Unity 的资源管理系统，覆盖「收集 → 打包 → 清单 → 下载 → 加载」完整链路，重点支持微信 / 抖音小游戏与 WebGL 平台。核心运行时零外部依赖（asmdef 无引用），按模块拆分，可独立测试。
 
+完整接口说明、参数表与端到端示例见 [docs/USAGE.md](docs/USAGE.md)。
+
 ## 特性
 
 - **多包多模式**：`ResourcePackage` 实例持有各自的清单、缓存与调度视图，包之间不共享静态状态；运行模式分编辑器模拟（`EditorSimulation`）、离线（`Offline`）、联机（`Online`），初始化后不可切换。
@@ -77,6 +79,7 @@ using System.Threading.Tasks;
 using NextAsset.AsyncOperation;
 using NextAsset.Loading;
 using NextAsset.Platforms;
+using NextAsset.Utility;
 using UnityEngine;
 
 public static class GameBootstrap
@@ -92,7 +95,18 @@ public static class GameBootstrap
 
         ResourcePackage core = init.Package;
         AssetHandle handle = core.LoadAssetAsync("ui/button", null, NextAssetSettings.NormalPriority);
-        await handle;
+
+        // 句柄不是 AsyncOperationBase：用 IsDone 轮询，宿主每帧调用 NextAssetSystem.Tick()。
+        while (!handle.IsDone)
+        {
+            await Task.Yield();
+        }
+
+        if (handle.IsFailed)
+        {
+            Debug.LogError(handle.Error);
+            return;
+        }
 
         if (handle.TryGetAsset(out Object asset))
         {
@@ -120,12 +134,13 @@ scene.AllowActivation();
 
 ```csharp
 var package = new ResourcePackage("core", EPackageMode.EditorSimulation,
-    manifest, readOnly: null, writable: null, engine: null, LoadingSettings.Default);
+    manifest, readOnly: null, writable: null, engine: null, settings: LoadingSettings.Default);
 ```
 
 ### 示例：联机清单更新
 
 ```csharp
+using NextAsset.AsyncOperation;
 using NextAsset.Download;
 
 var service = new RemoteService("https://cdn.example.com", "core");
