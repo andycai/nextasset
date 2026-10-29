@@ -27,6 +27,9 @@ namespace NextAsset.Loading
         /// <summary>被多少个提供者引用。</summary>
         public int ProviderCount => m_Providers.Count;
 
+        /// <summary>有多少个其他包依赖本包：依赖方在用，本包就不得回收。</summary>
+        public int DependentCount => m_Dependents.Count;
+
         public bool IsLoaded { get; internal set; }
 
         public bool IsFailed { get; internal set; }

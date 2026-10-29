@@ -408,7 +408,9 @@ namespace NextAsset.Loading
 
             m_ProvidersByKey.Clear();
             Cache.MarkDestroyed();
-            Cache.ForceUnloadUnused();
+            // 全部句柄已失效：这里必须无条件释放本机包体。依赖边会让「引用计数归零」看起来不成立，
+            // 依赖方已随包一起销毁，靠 ForceUnloadUnused 会把依赖包永久留在内存里。
+            Cache.ReleaseAll();
         }
 
         /// <summary>同一复用键只创建一个提供者：第二个句柄共享它，不重复调用引擎加载接口。</summary>
