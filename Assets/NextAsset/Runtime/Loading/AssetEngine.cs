@@ -52,6 +52,13 @@ namespace NextAsset.Loading
 
         IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
 
+        /// <summary>
+        /// 加载包内全部资源（不是某个资源的子资源）。清单里没有独立寻址键的资源只能从这里拿到，
+        /// 因此它必须走引擎的整包加载接口，不能用子资源加载冒充。
+        /// <paramref name="loadName"/> 只供没有包体概念的编辑器模拟使用，真机实现忽略它。
+        /// </summary>
+        IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
+
         IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority);
 
         void UnloadScene(Scene scene);
@@ -66,6 +73,7 @@ namespace NextAsset.Loading
         Asset = 1,
         SubAssets = 2,
         Scene = 3,
+        All = 4,
     }
 
     /// <summary>
@@ -135,6 +143,26 @@ namespace NextAsset.Loading
 
             EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
             return new NativeRequest(native, EEngineResultKind.SubAssets, priority, null);
+        }
+
+        public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            AssetBundle bundle = bundleRequest?.Bundle;
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: 全部资源");
+            }
+
+            AssetBundleRequest native = assetType == null
+                ? bundle.LoadAllAssetsAsync()
+                : bundle.LoadAllAssetsAsync(assetType);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "全部资源加载请求创建失败");
+            }
+
+            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
+            return new NativeRequest(native, EEngineResultKind.All, priority, null);
         }
 
         public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)
@@ -232,6 +260,7 @@ namespace NextAsset.Loading
                     case EEngineResultKind.Asset:
                         return BundleRequest?.asset != null;
                     case EEngineResultKind.SubAssets:
+                    case EEngineResultKind.All:
                         return (BundleRequest?.allAssets?.Length ?? 0) > 0;
                     case EEngineResultKind.Scene:
                         return Scene.IsValid();
@@ -420,6 +449,16 @@ namespace NextAsset.Loading
             }
 
             return request;
+        }
+
+        /// <summary>
+        /// 编辑器模拟没有包体，无法按包取全部资源：退化为「该工程路径下的全部资源」。
+        /// 真机语义由 <see cref="UnityAssetEngine.LoadAll"/> 提供，二者在「包里没有独立寻址键的资源」
+        /// 这一种情况下结果不同，模拟模式不能用来验收整包加载。
+        /// </summary>
+        public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            return LoadSubAssets(bundleRequest, loadName, assetType, priority);
         }
 
         public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)

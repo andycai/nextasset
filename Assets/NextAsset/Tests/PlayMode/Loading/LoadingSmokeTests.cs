@@ -121,6 +121,11 @@ namespace NextAsset.Loading.Smoke
                 return bundleRequest == null ? (IEngineRequest)new PMRequest { IsSucceeded = false } : new PMRequest { Priority = priority, AllResults = SubResults };
             }
 
+            public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+            {
+                return bundleRequest == null ? (IEngineRequest)new PMRequest { IsSucceeded = false } : new PMRequest { Priority = priority, AllResults = SubResults };
+            }
+
             public void UnloadBundle(IEngineRequest bundleRequest)
             {
             }

@@ -236,6 +236,27 @@ namespace NextAsset.Loading.Tests
             return new FakeRequest { Priority = priority, AllResults = SubResults };
         }
 
+        /// <summary>整包加载调用次数：用于钉住 AllAssets 句柄走的是整包接口而不是子资源接口。</summary>
+        public int LoadAllCount { get; private set; }
+
+        public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            LoadAllCount++;
+            AssetPriorities.Add(priority);
+            BundleRequestArgs.Add(bundleRequest);
+            if (bundleRequest == null)
+            {
+                return FakeRequest.Fail();
+            }
+
+            if (FailAsset)
+            {
+                return FakeRequest.Fail();
+            }
+
+            return new FakeRequest { Priority = priority, AllResults = SubResults, Result = MainResult };
+        }
+
         public void UnloadBundle(IEngineRequest bundleRequest)
         {
             UnloadBundleCount++;

@@ -269,7 +269,9 @@ namespace NextAsset.Loading
             int priority = MaxHandlePriority;
             Request = m_Kind == ELoadKind.Asset
                 ? m_Package.Engine.LoadAsset(loader.BundleRequest, loadName, m_AssetType, priority)
-                : m_Package.Engine.LoadSubAssets(loader.BundleRequest, loadName, m_AssetType, priority);
+                : m_Kind == ELoadKind.All
+                    ? m_Package.Engine.LoadAll(loader.BundleRequest, loadName, m_AssetType, priority)
+                    : m_Package.Engine.LoadSubAssets(loader.BundleRequest, loadName, m_AssetType, priority);
 
             TryResolveRequest();
         }

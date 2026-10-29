@@ -137,6 +137,11 @@ namespace NextAsset.Loading.Tests
                 return new Done(new GameObject("sub"));
             }
 
+            public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+            {
+                return new Done(new GameObject("all"));
+            }
+
             public IEngineRequest LoadScene(string scenePath, UnityEngine.SceneManagement.LoadSceneMode mode, int priority)
             {
                 return new Done(null);
