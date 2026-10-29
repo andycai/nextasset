@@ -25,6 +25,7 @@
 - **依赖方向：** `Assets/NextAsset/Runtime/` 的 asmdef 零外部引用；平台差异只允许出现在 `Runtime/Platforms/` 与 `Runtime/FileAccess/`，其余模块不含条件编译分支。`Editor/` 依赖 `Runtime/`，反向不成立。
 - **包实例不共享静态状态：** `ResourcePackage` 持有自己的清单、缓存与调度视图；全局只有 `NextAssetSystem` 这一处注册表与驱动入口。新增静态字段前先问它是否会被第二个包读到。
 - **调度由宿主驱动：** 框架不自建线程或协程心跳，进度靠宿主每帧调用 `NextAssetSystem.Tick` 推进；任何依赖「后台自己会跑」的设计都破坏这条前提。
+- **包体在用的判据有两条：** 有提供者（`ProviderCount > 0`）或**被其它包依赖**（`DependentCount > 0`）。依赖包自身没有提供者，只看提供者计数会把它在时间窗后卸载，而依赖方仍在读它的贴图/材质；时间窗回收、强制回收与切场景回收三条路径必须同口径，`Destroy` 则无条件 `ReleaseAll`。
 - **帧驱动路径上的登记与释放必须幂等：** `BundleCache.Tick()` 与 `HandleBase.Release` 每帧都可能被调用，未登记即 no-op；抛异常会打断整帧。
 - **同一资源只归属一个包：** 收集侧的 `ConsolidateSharedAssets` 保持该不变量，场景由 `SplitSceneBundles` 独立成包，脚本与着色器片段由 `CollectorAssetFilter` 排除——三条都是引擎拒绝整批构建的硬约束。
 - **跨切片包产物契约：** 哈希口径为 CRC32（8 位小写十六进制，比较时大小写不敏感）；包名是安全单段名，包产物文件名恰好等于包名；清单 v3 的资源条目带独立包内加载键（`AssetEntry.AssetPath`，真机为小写完整资源路径），并能读 v1/v2（缺字段按展示名、`BundleName` 与 0 补齐；v1/v2 产物必须重新构建才能正确加载同名资源）。
