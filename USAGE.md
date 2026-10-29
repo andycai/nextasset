@@ -687,7 +687,7 @@ public ResourcePackage(
 |---|---|---|
 | `LoadAssetAsync(string address, Type assetType, int priority)` | `AssetHandle` | 加载主资源 |
 | `LoadSubAssetsAsync(string address, Type assetType, int priority)` | `SubAssetsHandle` | 加载地址对应资源的全部子资源 |
-| `LoadAllAssetsAsync(string address, int priority)` | `AllAssetsHandle` | 当前实现同样走 `LoadSubAssets`，返回地址对应资源的子资源集合 |
+| `LoadAllAssetsAsync(string address, int priority)` | `AllAssetsHandle` | 加载该地址所属包体内的全部资源（含无独立寻址键者） |
 | `LoadSceneAsync(string address, LoadSceneMode mode, bool allowActivation, int priority)` | `SceneHandle` | 按清单条目解析场景路径并加载 |
 
 公共成员：
@@ -1253,7 +1253,7 @@ public PackageManifest(
     string packageVersion,
     AssetEntry[] assets,
     BundleEntry[] bundles,
-    EFileNameStyle outputNameStyle = EFileNameStyle.BundleName);
+    EFileNameStyle outputNameStyle = EFileNameStyle.HashName);
 ```
 
 | 成员 | 说明 |
@@ -1379,7 +1379,7 @@ public static class ManifestExample
             "1.0.0",
             assets,
             bundles,
-            EFileNameStyle.BundleName);
+            EFileNameStyle.HashName);
 
         return ManifestSerializer.ToBytes(manifest);
     }
@@ -3209,7 +3209,7 @@ long GetLastWriteTimeUtcTicks(string assetPath);
 | `PipelineName` | `AssetBundle` | `AssetBundle` 或 `EditorSimulate` |
 | `Note` | 空 | 只写进构建报告 |
 | `Compression` | `LZ4` | `LZ4` / `LZMA` / `Uncompressed` |
-| `FileNameStyle` | `BundleName` | 包体命名样式；越界值回落 `BundleName` |
+| `FileNameStyle` | `HashName` | 包体命名样式；越界值回落 `HashName` |
 | `CleanOutput` | `true` | 构建前清空本次交付目录 |
 | `ClearBuildCache` | `false` | 连同 `OutputCache` 一起清空；关闭时增量构建 |
 | `BundledCopyOption` | `None` | 首包拷贝选项 |
@@ -3399,7 +3399,7 @@ Assets/StreamingAssets/NextAsset/<包名>/
 | `OutputDirectory` | 空 | 包根目录 |
 | `BuildTarget` | `NoTarget` | 目标平台 |
 | `Compression` | `LZ4` | 压缩 |
-| `FileNameStyle` | `BundleName` | 包体命名 |
+| `FileNameStyle` | `HashName` | 包体命名；内容哈希参与文件名，增量下载据此判定 |
 | `CleanOutput` | `true` | 清交付目录 |
 | `ClearBuildCache` | `false` | 清中间产物 |
 | `BundledCopyOption` | `None` | 首包拷贝 |
@@ -3604,7 +3604,7 @@ public AssetBundlePayloadWriter(
 
 | 方法 | 说明 |
 |---|---|
-| `BuildManifest(CollectResult, BuildOutput, string packageName, string packageVersion, EFileNameStyle = BundleName)` | 由收集结果与包体产物构造真机清单 |
+| `BuildManifest(CollectResult, BuildOutput, string packageName, string packageVersion, EFileNameStyle = HashName)` | 由收集结果与包体产物构造真机清单 |
 | `BuildEditorSimulationManifest(CollectResult, string packageName, string packageVersion, EFileNameStyle = BundleName)` | 构造编辑器模拟清单；场景条目的 `AssetName` 保留工程路径 |
 | `BuildSimulateManifest(CollectResult, PackageManifest)` | 构造带工程路径与标识映射的模拟清单 |
 | `WriteRuntimeArtifacts(CollectResult, BuildOutput, string outputDirectory, string packageName, string packageVersion, EFileNameStyle = BundleName, IManifestEncryptor = null)` | 写清单二进制、可读 JSON、模拟清单、版本记录与包哈希 |
@@ -4274,7 +4274,6 @@ ResourcePackage battle = NextAssetSystem.CreatePackage(
 
 ### 13.6 已知行为差异
 
-- `LoadAllAssetsAsync` 实际返回地址对应资源的子资源，不是整个包体的全部资源。
 - `InstantiateAsync` 返回基类，外部拿不到实例引用；需要实例时用 `Instantiate()`。
 - 句柄不是 `AsyncOperationBase`，不能 `await`。
 - `NextAssetSettings.DiskLoadReservedSlots` 当前没有被调度器读取。
