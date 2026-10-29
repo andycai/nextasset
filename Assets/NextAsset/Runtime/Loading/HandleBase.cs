@@ -54,6 +54,17 @@ namespace NextAsset.Loading
             provider?.ReleaseHandle(this);
         }
 
+        /// <summary>由提供者每帧写入引擎请求进度；越界取边界，已完成句柄不再接受写入。</summary>
+        internal void SetProgress(float value)
+        {
+            if (IsDone)
+            {
+                return;
+            }
+
+            Progress = value < 0f ? 0f : (value > 1f ? 1f : value);
+        }
+
         internal void MarkSucceeded()
         {
             if (IsDone)

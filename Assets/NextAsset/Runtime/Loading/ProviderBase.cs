@@ -143,6 +143,30 @@ namespace NextAsset.Loading
         {
         }
 
+        /// <summary>
+        /// 把引擎请求的进度同步给全部句柄：包体还没就绪时请求为空，进度保持 0。
+        /// 没有这一步，加载界面只能显示 0 或 1，进度条在真机上等于没有。
+        /// </summary>
+        internal void RefreshProgress()
+        {
+            if (IsResolved)
+            {
+                return;
+            }
+
+            IEngineRequest request = Request;
+            if (request == null)
+            {
+                return;
+            }
+
+            float progress = request.Progress;
+            for (int i = 0; i < m_Handles.Count; i++)
+            {
+                m_Handles[i].SetProgress(progress);
+            }
+        }
+
         /// <summary>场景提供者覆写：允许延迟激活。</summary>
         internal virtual void AllowActivation()
         {

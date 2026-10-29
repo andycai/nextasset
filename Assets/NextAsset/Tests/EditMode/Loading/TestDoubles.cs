@@ -97,7 +97,10 @@ namespace NextAsset.Loading.Tests
 
         public string Error => m_Succeeded ? string.Empty : "替身请求失败";
 
-        public float Progress => IsSucceeded ? 1f : 0f;
+        /// <summary>进行中的进度；由测试显式设置，用来观测句柄进度是否跟随引擎请求。</summary>
+        public float ProgressValue { get; set; }
+
+        public float Progress => IsSucceeded ? 1f : ProgressValue;
 
         public AssetBundle Bundle => null;
 
@@ -148,6 +151,30 @@ namespace NextAsset.Loading.Tests
 
         /// <summary>为真时包创建请求保持未完成，用于观测并发准入。</summary>
         public bool HoldBundleRequests { get; set; }
+
+        /// <summary>为真时资源加载请求保持未完成，用于观测句柄进度。</summary>
+        public bool HoldAssetRequests { get; set; }
+
+        /// <summary>当前被扣住的资源加载请求。</summary>
+        public readonly List<FakeRequest> HeldAssetRequests = new List<FakeRequest>();
+
+        public void SetAssetRequestProgress(float value)
+        {
+            for (int i = 0; i < HeldAssetRequests.Count; i++)
+            {
+                HeldAssetRequests[i].ProgressValue = value;
+            }
+        }
+
+        public void ReleaseHeldAssetRequests()
+        {
+            for (int i = 0; i < HeldAssetRequests.Count; i++)
+            {
+                HeldAssetRequests[i].Complete();
+            }
+
+            HeldAssetRequests.Clear();
+        }
 
         /// <summary>当前未完成的包创建请求数量。</summary>
         public int InFlightBundleCount
@@ -216,7 +243,14 @@ namespace NextAsset.Loading.Tests
                 return FakeRequest.Fail();
             }
 
-            return new FakeRequest { Priority = priority, Result = MainResult };
+            var request = new FakeRequest { Priority = priority, Result = MainResult };
+            if (HoldAssetRequests)
+            {
+                request.Hold();
+                HeldAssetRequests.Add(request);
+            }
+
+            return request;
         }
 
         public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)

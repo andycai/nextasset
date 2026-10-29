@@ -448,6 +448,7 @@ namespace NextAsset.Loading
 
             for (int i = 0; i < m_ProviderBuffer.Count; i++)
             {
+                m_ProviderBuffer[i].RefreshProgress();
                 m_ProviderBuffer[i].TryResolveRequest();
                 if (m_ProviderBuffer[i].IsDestroyed)
                 {
