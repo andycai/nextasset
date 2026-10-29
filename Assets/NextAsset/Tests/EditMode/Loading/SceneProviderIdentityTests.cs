@@ -1,0 +1,34 @@
+using NextAsset.Manifest;
+using NextAsset.Utility;
+using NUnit.Framework;
+using UnityEngine.SceneManagement;
+
+namespace NextAsset.Loading.Tests
+{
+    /// <summary>场景提供者的身份：加载模式属于语义，不能被复用键吃掉。</summary>
+    public sealed class SceneProviderIdentityTests
+    {
+        // 场景加载模式属于加载语义的一部分：Single 与 Additive 不能共享同一个提供者。
+        [Test]
+        public void SceneLoadMode_IsPartOfProviderIdentity()
+        {
+            var files = new FakeFileAccess();
+            files.Add("scene.bundle", new byte[] { 1, 2, 3, 4 });
+            var engine = new FakeEngine();
+
+            var entries = new[] { new AssetEntry("scene/level", 0, "level.unity", "assets/scene/level.unity", new int[0]) };
+            var bundles = new[] { new BundleEntry("scene.bundle", "h", 4L, new[] { "scene/level" }, new[] { "scene" }) };
+            var manifest = new PackageManifest(PackageManifest.CurrentFormatVersion, "core", "1.0.0", entries, bundles);
+            manifest.BuildIndices();
+            ResourcePackage package = LoadingTestKit.Package(
+                EPackageMode.Online, manifest, engine, files, new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => 100.0);
+
+            package.LoadSceneAsync("scene/level", LoadSceneMode.Single, true, 100);
+            package.LoadSceneAsync("scene/level", LoadSceneMode.Additive, true, 100);
+            LoadingTestKit.Pump(package, 4);
+
+            Assert.AreEqual(2, package.ProviderCount, "Single 与 Additive 必须各自持有提供者");
+            Assert.AreEqual(2, engine.ScenePriorities.Count, "两种模式各应发起一次场景加载");
+        }
+    }
+}

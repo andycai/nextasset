@@ -251,7 +251,7 @@ namespace NextAsset.Loading
                 return handle;
             }
 
-            Attach(ShareKeyOf(address, ELoadKind.Scene, typeof(Scene)),
+            Attach(ShareKeyOf(address, ELoadKind.Scene, typeof(Scene)) + "|" + (int)mode,
                 () => new SceneProvider(this, address, entry, mode, allowActivation, priority), handle);
             return handle;
         }
