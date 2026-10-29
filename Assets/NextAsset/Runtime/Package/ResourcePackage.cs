@@ -101,11 +101,11 @@ namespace NextAsset.Loading
         /// 同时登记依赖关系，使依赖方继承本加载器的有效优先级。
         /// </summary>
         internal void RequestLoadWithDependencies(
-            BundleLoader loader, AssetEntry entry, int priority, Action<BundleLoader> onLoaded)
+            BundleLoader loader, AssetEntry entry, int priority, Action<BundleLoader, string> onLoaded)
         {
             if (loader == null)
             {
-                onLoaded?.Invoke(null);
+                onLoaded?.Invoke(null, "包加载器为空");
                 return;
             }
 
@@ -130,19 +130,26 @@ namespace NextAsset.Loading
 
             if (dependencies.Count == 0)
             {
-                RequestLoad(loader, priority, onLoaded);
+                RequestLoad(loader, priority, (loaded, error) => onLoaded?.Invoke(loaded, error));
                 return;
             }
 
             int remaining = dependencies.Count;
-            bool dependencyFailed = false;
+            string dependencyError = null;
             for (int i = 0; i < dependencies.Count; i++)
             {
-                RequestLoad(dependencies[i], priority, dependency =>
+                RequestLoad(dependencies[i], priority, (dependency, error) =>
                 {
-                    if (dependency == null || dependency.IsFailed)
+                    if (dependencyError == null)
                     {
-                        dependencyFailed = true;
+                        if (!string.IsNullOrEmpty(error))
+                        {
+                            dependencyError = "依赖包加载失败: " + error;
+                        }
+                        else if (dependency == null || dependency.IsFailed)
+                        {
+                            dependencyError = "依赖包加载失败";
+                        }
                     }
 
                     remaining--;
@@ -151,15 +158,15 @@ namespace NextAsset.Loading
                         return;
                     }
 
-                    if (dependencyFailed)
+                    if (dependencyError != null)
                     {
-                        loader.IsFailed = true;
-                        loader.Error = "依赖包加载失败";
-                        onLoaded?.Invoke(loader);
+                        // 只把失败交给本次请求：把 IsFailed 钉在共享加载器上会让同包其它资源一起变砖，
+                        // 而依赖缺失是可恢复的（补下载后再加载就应当成功）。
+                        onLoaded?.Invoke(loader, dependencyError);
                         return;
                     }
 
-                    RequestLoad(loader, priority, onLoaded);
+                    RequestLoad(loader, priority, (loaded, error2) => onLoaded?.Invoke(loaded, error2));
                 });
             }
         }
@@ -167,17 +174,17 @@ namespace NextAsset.Loading
         /// <summary>
         /// 请求加载某个包：已加载则同步回调，在途则合并等待者，否则提交一个占用准入槽位的加载操作。
         /// </summary>
-        internal void RequestLoad(BundleLoader loader, int priority, Action<BundleLoader> onLoaded)
+        internal void RequestLoad(BundleLoader loader, int priority, Action<BundleLoader, string> onLoaded)
         {
             if (loader == null)
             {
-                onLoaded?.Invoke(null);
+                onLoaded?.Invoke(null, "包加载器为空");
                 return;
             }
 
             if (loader.IsLoaded && !loader.IsUnloaded)
             {
-                onLoaded?.Invoke(loader);
+                onLoaded?.Invoke(loader, null);
                 return;
             }
 
@@ -187,20 +194,21 @@ namespace NextAsset.Loading
                 return;
             }
 
-            loader.Waiting = new List<Action<BundleLoader>> { onLoaded };
+            loader.Waiting = new List<Action<BundleLoader, string>> { onLoaded };
             var operation = new LoadBundleOperation(Cache, loader, priority);
             operation.AddCompletionCallback(_ =>
             {
-                List<Action<BundleLoader>> waiting = loader.Waiting;
+                List<Action<BundleLoader, string>> waiting = loader.Waiting;
                 loader.Waiting = null;
                 if (waiting == null)
                 {
                     return;
                 }
 
+                string error = loader.IsFailed ? loader.Error : null;
                 for (int i = 0; i < waiting.Count; i++)
                 {
-                    waiting[i]?.Invoke(loader);
+                    waiting[i]?.Invoke(loader, error);
                 }
             });
             Scheduler.Submit(operation, loader.BundleName);

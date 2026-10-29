@@ -42,8 +42,14 @@ namespace NextAsset.Loading
             m_Package.RequestLoadWithDependencies(loader, entry, Priority, OnReady);
         }
 
-        private void OnReady(BundleLoader loader)
+        private void OnReady(BundleLoader loader, string error)
         {
+            if (!string.IsNullOrEmpty(error))
+            {
+                SetFailed(error);
+                return;
+            }
+
             if (loader == null)
             {
                 SetFailed("包加载器为空");

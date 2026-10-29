@@ -244,7 +244,7 @@ namespace NextAsset.Loading
             m_Package.RequestLoadWithDependencies(Loader, entry, MaxHandlePriority, OnLoaderReady);
         }
 
-        private void OnLoaderReady(BundleLoader loader)
+        private void OnLoaderReady(BundleLoader loader, string loaderError)
         {
             if (IsDestroyed)
             {
@@ -252,9 +252,11 @@ namespace NextAsset.Loading
                 return;
             }
 
-            if (loader == null || loader.IsFailed)
+            if (!string.IsNullOrEmpty(loaderError) || loader == null || loader.IsFailed)
             {
-                MarkFailed(loader == null ? "包加载器为空" : loader.Error);
+                MarkFailed(!string.IsNullOrEmpty(loaderError)
+                    ? loaderError
+                    : loader == null ? "包加载器为空" : loader.Error);
                 return;
             }
 
@@ -355,16 +357,18 @@ namespace NextAsset.Loading
             m_Package.RequestLoadWithDependencies(Loader, m_Entry, MaxHandlePriority, OnLoaderReady);
         }
 
-        private void OnLoaderReady(BundleLoader loader)
+        private void OnLoaderReady(BundleLoader loader, string loaderError)
         {
             if (IsDestroyed)
             {
                 return;
             }
 
-            if (loader == null || loader.IsFailed)
+            if (!string.IsNullOrEmpty(loaderError) || loader == null || loader.IsFailed)
             {
-                MarkFailed(loader == null ? "包加载器为空" : loader.Error);
+                MarkFailed(!string.IsNullOrEmpty(loaderError)
+                    ? loaderError
+                    : loader == null ? "包加载器为空" : loader.Error);
                 return;
             }
 

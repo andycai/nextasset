@@ -57,7 +57,7 @@ namespace NextAsset.Loading
         internal IEngineRequest BundleRequest { get; set; }
 
         /// <summary>等待本包加载完成的回调；为空表示没有在途加载。</summary>
-        internal List<Action<BundleLoader>> Waiting { get; set; }
+        internal List<Action<BundleLoader, string>> Waiting { get; set; }
 
         internal void AddProvider(ProviderBase provider)
         {
