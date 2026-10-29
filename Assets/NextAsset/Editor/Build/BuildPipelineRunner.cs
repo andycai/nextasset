@@ -185,7 +185,7 @@ namespace NextAsset.Editor.Build
             NextLogger logger = null,
             string packageName = null,
             string packageVersion = "1.0.0",
-            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
+            EFileNameStyle fileNameStyle = EFileNameStyle.HashName)
         {
             var run = new BuildRunResult();
             run.Collect = CollectorRunner.Run(config, context, packageName);

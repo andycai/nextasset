@@ -24,14 +24,14 @@ namespace NextAsset.Editor.Build
         public AssetBundlePayloadWriter(
             BuildTarget target,
             EBundleCompression compression,
-            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName,
+            EFileNameStyle fileNameStyle = EFileNameStyle.HashName,
             bool forceRebuild = false,
             IBundleEncryptor encryptor = null)
         {
             m_Encryptor = encryptor;
             m_Target = target;
             m_Compression = compression;
-            m_FileNameStyle = BundleFileNaming.IsDefined(fileNameStyle) ? fileNameStyle : EFileNameStyle.BundleName;
+            m_FileNameStyle = BundleFileNaming.IsDefined(fileNameStyle) ? fileNameStyle : EFileNameStyle.HashName;
             m_ForceRebuild = forceRebuild;
         }
 

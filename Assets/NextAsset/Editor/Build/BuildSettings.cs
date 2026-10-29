@@ -33,7 +33,7 @@ namespace NextAsset.Editor.Build
         [SerializeField] private string m_PipelineName = BuildPipelineCatalog.DefaultName;
         [SerializeField] private string m_Note = string.Empty;
         [SerializeField] private EBundleCompression m_Compression = EBundleCompression.LZ4;
-        [SerializeField] private EFileNameStyle m_FileNameStyle = EFileNameStyle.BundleName;
+        [SerializeField] private EFileNameStyle m_FileNameStyle = EFileNameStyle.HashName;
         [SerializeField] private bool m_CleanOutput = true;
         [SerializeField] private bool m_ClearBuildCache;
         [SerializeField] private EBundledCopyOption m_BundledCopyOption = EBundledCopyOption.None;
@@ -94,7 +94,7 @@ namespace NextAsset.Editor.Build
         /// <summary>包体导出命名样式；旧资产反序列化得到越界值时回落为按包名命名。</summary>
         public EFileNameStyle FileNameStyle
         {
-            get => BundleFileNaming.IsDefined(m_FileNameStyle) ? m_FileNameStyle : EFileNameStyle.BundleName;
+            get => BundleFileNaming.IsDefined(m_FileNameStyle) ? m_FileNameStyle : EFileNameStyle.HashName;
             set => m_FileNameStyle = value;
         }
 

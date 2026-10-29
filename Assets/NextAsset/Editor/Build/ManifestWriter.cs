@@ -148,7 +148,7 @@ namespace NextAsset.Editor.Build
             BuildOutput build,
             string packageName,
             string packageVersion,
-            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
+            EFileNameStyle fileNameStyle = EFileNameStyle.HashName)
         {
             if (collect == null)
             {
@@ -171,7 +171,7 @@ namespace NextAsset.Editor.Build
             CollectResult collect,
             string packageName,
             string packageVersion,
-            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName)
+            EFileNameStyle fileNameStyle = EFileNameStyle.HashName)
         {
             if (collect == null)
             {
@@ -428,7 +428,7 @@ namespace NextAsset.Editor.Build
             string outputDirectory,
             string packageName,
             string packageVersion,
-            EFileNameStyle fileNameStyle = EFileNameStyle.BundleName,
+            EFileNameStyle fileNameStyle = EFileNameStyle.HashName,
             IManifestEncryptor encryptor = null)
         {
             if (collect == null || !collect.Success)

@@ -39,7 +39,7 @@ namespace NextAsset.Editor.Build
         public EBundleCompression Compression { get; set; } = EBundleCompression.LZ4;
 
         /// <summary>包体导出命名样式：哈希名、包名或包名+哈希。</summary>
-        public EFileNameStyle FileNameStyle { get; set; } = EFileNameStyle.BundleName;
+        public EFileNameStyle FileNameStyle { get; set; } = EFileNameStyle.HashName;
 
         /// <summary>打包前是否清空交付目录（`&lt;包根&gt;/&lt;版本&gt;`），避免旧包残留被当作本次产物。</summary>
         public bool CleanOutput { get; set; } = true;
