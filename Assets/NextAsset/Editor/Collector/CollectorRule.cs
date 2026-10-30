@@ -12,6 +12,9 @@ namespace NextAsset.Editor.Collector
         WholeFolder = 0,
         PerAsset = 1,
         MergeByTopLevelFolder = 2,
+
+        /// <summary>不进 AssetBundle：文件原样交付，按地址登记进清单的原生文件表。</summary>
+        RawFile = 3,
     }
 
     /// <summary>寻址规则：去扩展名相对路径、前缀重写、显式映射、按文件名。</summary>

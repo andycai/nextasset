@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NextAsset.Manifest;
 using NextAsset.Utility;
 
@@ -208,6 +209,31 @@ namespace NextAsset.Editor.Collector
                     {
                         outOfScope.Add(closure.OutOfScopeAssets[i]);
                     }
+                }
+
+                // 原生文件不进 AssetBundle：只登记地址与落盘文件名，构建期按字节原样拷进交付目录。
+                // 它不参与包划分，也不参与「同一资源只归属一个包」的约束——它本来就不是包内容。
+                if (group.PackStrategy == EBundlePackStrategy.RawFile)
+                {
+                    closureAssets.Sort(StringComparer.Ordinal);
+                    for (int i = 0; i < closureAssets.Count; i++)
+                    {
+                        string path = closureAssets[i];
+                        if (!rootSet.Contains(path))
+                        {
+                            // 只交付本组直接收集到的文件：依赖闭包里的资源属于别人，原样拷贝会造出第二份真相。
+                            continue;
+                        }
+
+                        if (!pathToAddress.TryGetValue(path, out string address) || string.IsNullOrEmpty(address))
+                        {
+                            continue;
+                        }
+
+                        result.RawFiles.Add(new CollectedRawFile(address, path, Path.GetFileName(path)));
+                    }
+
+                    continue;
                 }
 
                 List<CollectedBundle> packed = BundlePackStrategies.Pack(
