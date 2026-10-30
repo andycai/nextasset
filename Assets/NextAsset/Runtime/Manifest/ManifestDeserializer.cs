@@ -1,3 +1,4 @@
+using System;
 using NextAsset.Utility;
 
 namespace NextAsset.Manifest
@@ -178,7 +179,34 @@ namespace NextAsset.Manifest
                 }
             }
 
-            manifest = new PackageManifest(formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle);
+            // v1-v3 没有原生文件表：补空数组，旧产物照常可读。
+            RawFileEntry[] rawFiles = Array.Empty<RawFileEntry>();
+            if (formatVersion >= 4)
+            {
+                if (!reader.TryReadInt32(out int rawFileCount) || rawFileCount < 0 || rawFileCount > reader.Remaining)
+                {
+                    error = "清单原生文件数量非法：" + reader.Error;
+                    return false;
+                }
+
+                rawFiles = new RawFileEntry[rawFileCount];
+                for (int i = 0; i < rawFileCount; i++)
+                {
+                    if (!reader.TryReadString(out string address)
+                        || !reader.TryReadString(out string fileName)
+                        || !reader.TryReadInt64(out long fileSize)
+                        || !reader.TryReadUInt32(out uint fileCrc))
+                    {
+                        error = "原生文件条目 " + i + " 读取失败：" + reader.Error;
+                        return false;
+                    }
+
+                    rawFiles[i] = new RawFileEntry(address, fileName, fileSize, fileCrc);
+                }
+            }
+
+            manifest = new PackageManifest(
+                formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle, rawFiles);
             error = string.Empty;
             return true;
         }

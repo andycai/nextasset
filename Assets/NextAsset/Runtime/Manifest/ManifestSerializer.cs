@@ -21,6 +21,7 @@ namespace NextAsset.Manifest
             var writer = new BufferWriter();
             bool legacyStyle = manifest.FormatVersion < 2;
             bool legacyLoadKey = manifest.FormatVersion < 3;
+            bool legacyRawFiles = manifest.FormatVersion < 4;
             writer.WriteInt32(manifest.FormatVersion);
             writer.WriteString(manifest.PackageName ?? string.Empty);
             writer.WriteString(manifest.PackageVersion ?? string.Empty);
@@ -70,6 +71,25 @@ namespace NextAsset.Manifest
                 writer.WriteInt64(bundle.FileSize);
                 WriteStringArray(writer, bundle.AssetAddresses);
                 WriteStringArray(writer, bundle.Tags);
+            }
+
+            if (!legacyRawFiles)
+            {
+                RawFileEntry[] rawFiles = manifest.RawFiles ?? Array.Empty<RawFileEntry>();
+                writer.WriteInt32(rawFiles.Length);
+                for (int i = 0; i < rawFiles.Length; i++)
+                {
+                    RawFileEntry rawFile = rawFiles[i];
+                    if (rawFile == null)
+                    {
+                        throw new ArgumentException("原生文件条目不得为 null", nameof(manifest));
+                    }
+
+                    writer.WriteString(rawFile.Address);
+                    writer.WriteString(rawFile.FileName);
+                    writer.WriteInt64(rawFile.FileSize);
+                    writer.WriteUInt32(rawFile.FileCrc);
+                }
             }
 
             return IntegrityCheck.Wrap(writer.ToArray());
