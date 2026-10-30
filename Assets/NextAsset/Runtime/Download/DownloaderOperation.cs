@@ -108,7 +108,9 @@ namespace NextAsset.Download
             {
                 // 空任务集合没有可推进的工作，直接完成，避免调用方永久等待。
                 SetProgress(1f);
+                ReportProgress(1f);
                 SetSucceeded();
+                ReportCompleted();
             }
         }
 
@@ -143,6 +145,23 @@ namespace NextAsset.Download
 
         /// <summary>按差异计划跳过（本地已是最新）的包数量。</summary>
         public int SkippedCount { get; private set; }
+
+        /// <summary>本次要下载的包个数；按差异计划构造时为实际还缺的条目数。</summary>
+        public int TotalDownloadCount => Tasks.Count;
+
+        /// <summary>聚合进度变化（0 到 1，只升不降）。调用方据此画进度条，无需每帧轮询。</summary>
+        public event Action<float> ProgressChanged;
+
+        /// <summary>下载失败：携带原因。成功路径不会触发它。</summary>
+        public event Action<string> ErrorReported;
+
+        /// <summary>全部任务成功完成。</summary>
+        public event Action Completed;
+
+        /// <summary>上一次上报的进度：用于「只升不降」与去重，避免每帧都发一遍。</summary>
+        private float m_LastReportedProgress = -1f;
+        private bool m_CompletionReported;
+        private bool m_ErrorReported;
 
         /// <summary>
         /// 按标签构造任务集合；只生成待启动任务，不开始传输。
@@ -374,19 +393,59 @@ namespace NextAsset.Download
             {
                 if (!tasks[i].IsTerminal)
                 {
-                    SetProgress(Statistics.Progress);
+                    float running = Statistics.Progress;
+                    SetProgress(running);
+                    ReportProgress(running);
                     return;
                 }
             }
 
             if (Statistics.FailedCount > 0)
             {
-                SetFailed("下载失败：" + string.Join(",", Statistics.FailedBundles));
+                string error = "下载失败：" + string.Join(",", Statistics.FailedBundles);
+                SetFailed(error);
+                ReportError(error);
                 return;
             }
 
             SetProgress(1f);
+            ReportProgress(1f);
             SetSucceeded();
+            ReportCompleted();
+        }
+
+        /// <summary>上报进度：只在数值上升时触发，保证对外序列单调不减且不重复。</summary>
+        private void ReportProgress(float value)
+        {
+            if (value <= m_LastReportedProgress)
+            {
+                return;
+            }
+
+            m_LastReportedProgress = value;
+            ProgressChanged?.Invoke(value);
+        }
+
+        private void ReportError(string error)
+        {
+            if (m_ErrorReported)
+            {
+                return;
+            }
+
+            m_ErrorReported = true;
+            ErrorReported?.Invoke(string.IsNullOrEmpty(error) ? "下载失败" : error);
+        }
+
+        private void ReportCompleted()
+        {
+            if (m_CompletionReported)
+            {
+                return;
+            }
+
+            m_CompletionReported = true;
+            Completed?.Invoke();
         }
     }
 }
