@@ -2,7 +2,6 @@ using NextAsset.Manifest;
 using NextAsset.Utility;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace NextAsset.Loading.Tests
 {
