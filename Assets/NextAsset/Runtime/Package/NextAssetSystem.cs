@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using NextAsset.FileAccess;
 using NextAsset.Manifest;
+using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 namespace NextAsset.Loading
 {
@@ -17,7 +21,117 @@ namespace NextAsset.Loading
         /// </summary>
         private static readonly List<ResourcePackage> s_TickBuffer = new List<ResourcePackage>();
 
+        private static bool s_AutoDriveActive;
+        private static bool s_ManualMode;
+        private static bool s_EditorTickRegistered;
+        private static NextAssetSystemDriver s_Driver;
+
         public static int PackageCount => s_Packages.Count;
+
+        /// <summary>
+        /// 自动驱动是否已挂上：为真时宿主不需要再自己调 <see cref="Tick"/>。
+        /// </summary>
+        public static bool IsAutoDriveActive => s_AutoDriveActive;
+
+        /// <summary>
+        /// 注册自动驱动：编辑器编辑态挂接到编辑器更新循环，运行态创建隐藏常驻对象每帧推进。
+        /// 幂等；手动驱动模式下不再生效。
+        /// <para>
+        /// 这条线与 <c>AsyncOperationSystem</c> 的自动驱动是两条不同的线，缺一条就会让另一条上的操作永不完成。
+        /// 提供它，是为了让宿主（不必自己写 MonoBehaviour 推帧），封装层正是那种只取句柄、不推帧的写法。
+        /// </para>
+        /// </summary>
+        public static void EnsureAutoDrive()
+        {
+            if (s_ManualMode || s_AutoDriveActive)
+            {
+                return;
+            }
+
+            s_AutoDriveActive = true;
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                EditorApplication.update -= EditorTick;
+                EditorApplication.update += EditorTick;
+                s_EditorTickRegistered = true;
+                return;
+            }
+#endif
+            var host = new GameObject("NextAsset System Driver")
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            s_Driver = host.AddComponent<NextAssetSystemDriver>();
+        }
+
+        /// <summary>
+        /// 手动驱动入口：首次调用即接管驱动（自动驱动被拆除且不再创建），随后推进一帧。
+        /// 宿主自己每帧推帧时调它，避免与自动驱动双重推进。
+        /// </summary>
+        public static void ManualTick()
+        {
+            if (!s_ManualMode)
+            {
+                s_ManualMode = true;
+                TeardownAutoDrive();
+            }
+
+            Tick();
+        }
+
+        /// <summary>重置自动驱动状态；供测试隔离与编辑器域重载使用。</summary>
+        public static void ResetAutoDriveForTests()
+        {
+            TeardownAutoDrive();
+            s_ManualMode = false;
+        }
+
+#if UNITY_EDITOR
+        [InitializeOnLoadMethod]
+        private static void EditorBootstrap()
+        {
+            EnsureAutoDrive();
+        }
+#endif
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void RuntimeBootstrap()
+        {
+            EnsureAutoDrive();
+        }
+
+        private static void EditorTick()
+        {
+            Tick();
+        }
+
+        private static void TeardownAutoDrive()
+        {
+#if UNITY_EDITOR
+            if (s_EditorTickRegistered)
+            {
+                EditorApplication.update -= EditorTick;
+                s_EditorTickRegistered = false;
+            }
+#endif
+            if (s_Driver != null)
+            {
+                if (Application.isPlaying)
+                {
+                    UnityEngine.Object.Destroy(s_Driver.gameObject);
+                }
+                else
+                {
+                    UnityEngine.Object.DestroyImmediate(s_Driver.gameObject);
+                }
+
+                s_Driver = null;
+            }
+
+            s_AutoDriveActive = false;
+        }
 
         public static ResourcePackage GetPackage(string packageName)
         {
@@ -127,6 +241,15 @@ namespace NextAsset.Loading
             {
                 s_TickBuffer.Add(package);
             }
+        }
+    }
+
+    /// <summary>自动驱动宿主：隐藏常驻对象，每帧推进全部已注册包。</summary>
+    internal sealed class NextAssetSystemDriver : MonoBehaviour
+    {
+        private void Update()
+        {
+            NextAssetSystem.Tick();
         }
     }
 }
