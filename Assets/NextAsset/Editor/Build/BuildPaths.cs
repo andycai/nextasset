@@ -24,34 +24,29 @@ namespace NextAsset.Editor.Build
 
         private const string StreamingAssetsRoot = "Assets/StreamingAssets/NextAsset";
 
-        private static readonly string[] ProtectedTopLevelDirectories =
-        {
-            "Assets", "Packages", "ProjectSettings", "Library", "Temp", "Logs", "Obj", "UserSettings", "Tools", ".git", ".mozi",
-        };
-
         /// <summary>工程根目录（Assets 的父目录）。</summary>
         public static string ProjectRoot => Path.GetDirectoryName(Application.dataPath);
 
         /// <summary>包根目录：工程根下 `Bundles/&lt;平台&gt;/&lt;包名&gt;`。</summary>
         public static string GetDefaultOutputDirectory(BuildTarget target, string packageName)
         {
-            string package = string.IsNullOrEmpty(packageName) ? "core" : packageName;
+            ValidateSegment(packageName);
+            string package = packageName;
             return Path.Combine(ProjectRoot, OutputRootName, target.ToString(), package);
         }
 
         /// <summary>引擎构建中间产物目录：`&lt;包根&gt;/OutputCache`，只放引擎写出、随后被移动或改名之前的文件。</summary>
         public static string GetPipelineOutputDirectory(string packageRootDirectory)
         {
+            RequireManagedPath(packageRootDirectory);
             return Path.Combine(packageRootDirectory, PipelineOutputFolderName);
         }
 
         /// <summary>交付目录：`&lt;包根&gt;/&lt;版本&gt;`，交付的包体、清单、版本记录、包哈希与报告都在这里。</summary>
         public static string GetPackageOutputDirectory(string packageRootDirectory, string packageVersion)
         {
-            if (string.IsNullOrEmpty(packageVersion))
-            {
-                throw new ArgumentException("包版本不得为空", nameof(packageVersion));
-            }
+            ValidateSegment(packageVersion);
+            RequireManagedPath(packageRootDirectory);
 
             return Path.Combine(packageRootDirectory, packageVersion);
         }
@@ -70,6 +65,7 @@ namespace NextAsset.Editor.Build
         /// <summary>内置只读根：运行期离线模式读取包体的目录，随包目录下的框架子目录。</summary>
         public static string GetStreamingAssetsDirectory(string packageName)
         {
+            ValidateSegment(packageName);
             return FileRootResolver.ResolveBuiltinRoot(packageName);
         }
 
@@ -115,32 +111,44 @@ namespace NextAsset.Editor.Build
         /// </summary>
         public static bool IsSafeToClean(string path)
         {
-            string relative = ToProjectRelative(path);
-            if (relative.Length == 0)
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try
             {
-                return false;
-            }
-
-            if (string.Equals(relative, StreamingAssetsRoot, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            if (relative.StartsWith(StreamingAssetsRoot + "/", StringComparison.Ordinal))
-            {
+                string relative = ToProjectRelative(path);
+                bool managed = relative.StartsWith(OutputRootName + "/", StringComparison.Ordinal)
+                    || relative.StartsWith(StreamingAssetsRoot + "/", StringComparison.Ordinal)
+                    || relative.StartsWith("Library/NextAsset/SimulateManifest/", StringComparison.Ordinal);
+                if (!managed || HasLink(path)) return false;
+                if (Directory.Exists(path))
+                {
+                    foreach (string child in Directory.EnumerateFileSystemEntries(path))
+                        if (HasLink(child) || (Directory.Exists(child) && !IsSafeToClean(child))) return false;
+                }
                 return true;
             }
+            catch (Exception) { return false; }
+        }
 
-            string topLevel = relative.Split('/')[0];
-            for (int i = 0; i < ProtectedTopLevelDirectories.Length; i++)
-            {
-                if (string.Equals(topLevel, ProtectedTopLevelDirectories[i], StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
+        private static bool HasLink(string path)
+        {
+            for (string current = Path.GetFullPath(path); !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+                if ((File.Exists(current) || Directory.Exists(current))
+                    && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return true;
+            return false;
+        }
 
-            return true;
+        public static void ValidateSegment(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value != value.Trim() || value == "." || value == ".."
+                || value.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|' }) >= 0
+                || value.EndsWith(".", StringComparison.Ordinal))
+                throw new ArgumentException("必须是安全的单段名称: " + value);
+            foreach (char c in value) if (char.IsControl(c)) throw new ArgumentException("名称含控制字符");
+        }
+
+        public static void RequireManagedPath(string path)
+        {
+            if (!IsSafeToClean(path)) throw new InvalidOperationException("拒绝写删非托管目录: " + path);
         }
 
         /// <summary>删除目录；目标不在安全边界内时抛出，拒绝执行。</summary>
@@ -187,6 +195,11 @@ namespace NextAsset.Editor.Build
                 throw new InvalidOperationException("拒绝写入非构建目录: " + targetDirectory);
             }
 
+            ValidateSegment(packageName);
+            ValidateSegment(packageVersion);
+            if (bundleFileNames != null)
+                foreach (string fileName in bundleFileNames) ValidateSegment(fileName);
+            if (HasLink(sourceDirectory)) throw new InvalidOperationException("源目录含符号链接");
             if (clearTarget && Directory.Exists(targetDirectory))
             {
                 Directory.Delete(targetDirectory, true);
@@ -223,6 +236,7 @@ namespace NextAsset.Editor.Build
 
         private static void CopyFile(string sourcePath, string targetDirectory, List<string> copied)
         {
+            if (HasLink(sourcePath)) throw new InvalidOperationException("源文件含符号链接");
             if (!File.Exists(sourcePath))
             {
                 throw new FileNotFoundException("构建产物缺失: " + sourcePath, sourcePath);

@@ -52,9 +52,12 @@ namespace NextAsset.Editor.Build
                     return result;
                 }
 
+                BuildPaths.ValidateSegment(parameters.PackageName);
+                BuildPaths.ValidateSegment(parameters.PackageVersion);
                 result.Report = BuildReport.Create(parameters, pipelineName, result);
                 if (!string.IsNullOrEmpty(result.OutputDirectory) && Directory.Exists(result.OutputDirectory))
                 {
+                    BuildPaths.RequireManagedPath(result.OutputDirectory);
                     result.ReportPath = Path.Combine(
                         result.OutputDirectory,
                         PackageFileNaming.GetBuildReportFileName(parameters.PackageName, parameters.PackageVersion));
@@ -82,6 +85,7 @@ namespace NextAsset.Editor.Build
                 return removed;
             }
 
+            BuildPaths.ValidateSegment(parameters.PackageName);
             if (!string.IsNullOrEmpty(parameters.OutputDirectory)
                 && Directory.Exists(parameters.OutputDirectory)
                 && BuildPaths.IsSafeToClean(parameters.OutputDirectory))
@@ -101,6 +105,7 @@ namespace NextAsset.Editor.Build
                 ? BuildPaths.GetSimulateCacheDirectory()
                 : parameters.SimulateCacheDirectory;
             string cacheFile = Path.Combine(cacheDirectory, NextAsset.EditorBridge.SimulateManifestCacheFormat.GetFileName(parameters.PackageName));
+            BuildPaths.RequireManagedPath(cacheFile);
             if (File.Exists(cacheFile))
             {
                 File.Delete(cacheFile);

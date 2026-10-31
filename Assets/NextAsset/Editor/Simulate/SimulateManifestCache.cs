@@ -39,6 +39,9 @@ namespace NextAsset.Editor.Simulate
                 throw new ArgumentException("缓存目录不得为空", nameof(cacheDirectory));
             }
 
+            NextAsset.Editor.Build.BuildPaths.ValidateSegment(bundleName);
+            string managedFile = Path.Combine(cacheDirectory, SimulateManifestCacheFormat.GetFileName(bundleName));
+            NextAsset.Editor.Build.BuildPaths.RequireManagedPath(managedFile);
             if (!Directory.Exists(cacheDirectory))
             {
                 Directory.CreateDirectory(cacheDirectory);

@@ -26,6 +26,9 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentNullException(nameof(parameters));
             }
 
+            BuildPaths.ValidateSegment(parameters.PackageName);
+            BuildPaths.ValidateSegment(parameters.PackageVersion);
+            BuildPaths.RequireManagedPath(parameters.OutputDirectory);
             var result = new BuildResult { PackageRootDirectory = parameters.OutputDirectory ?? string.Empty };
 
             if (UnityEditor.BuildPipeline.isBuildingPlayer)

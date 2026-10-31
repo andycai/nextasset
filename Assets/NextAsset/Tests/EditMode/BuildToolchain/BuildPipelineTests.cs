@@ -15,6 +15,15 @@ namespace NextAsset.BuildToolchain.Tests
     [TestFixture]
     public sealed class BuildPipelineTests
     {
+        [Test]
+        public void BuildPaths_RejectsUnmanagedAndEscapingNames()
+        {
+            Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(BuildPaths.ProjectRoot, "docs")));
+            Assert.Throws<ArgumentException>(() => BuildPaths.GetPackageOutputDirectory(
+                Path.Combine(BuildPaths.ProjectRoot, "Bundles", "test"), "../docs"));
+            Assert.Throws<ArgumentException>(() => BuildPaths.GetDefaultOutputDirectory(BuildTarget.StandaloneOSX, "../docs"));
+        }
+
         private static CollectorConfig NewConfig(params CollectGroup[] groups)
         {
             CollectorConfig config = ScriptableObject.CreateInstance<CollectorConfig>();
@@ -44,7 +53,7 @@ namespace NextAsset.BuildToolchain.Tests
 
         private static string NewTempDir()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "NextAssetTests", Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(BuildPaths.ProjectRoot, "Bundles", "NextAssetTests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             return directory;
         }

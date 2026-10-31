@@ -212,7 +212,7 @@ namespace NextAsset.Editor.Build
                 bundleIndexByName[bundle.BundleName] = bundleEntries.Count;
                 bundleEntries.Add(new BundleEntry(
                     bundle.BundleName,
-                    artifact != null ? artifact.Hash : string.Empty,
+                    artifact != null ? artifact.Hash : bundle.BundleName,
                     artifact != null ? artifact.FileCrc : 0u,
                     artifact != null ? artifact.Size : 0L,
                     addresses,
