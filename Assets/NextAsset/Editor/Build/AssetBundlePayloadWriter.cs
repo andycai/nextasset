@@ -47,6 +47,8 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentException("输出目录不得为空", nameof(outputDirectory));
             }
 
+            BuildPaths.RequireManagedPath(outputDirectory);
+            foreach (var bundle in bundles) BuildPaths.ValidateSegment(bundle.BundleName);
             if (!Directory.Exists(outputDirectory))
             {
                 Directory.CreateDirectory(outputDirectory);

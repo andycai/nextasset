@@ -32,6 +32,7 @@
 - **包内加载键必须唯一：** 同一包里允许存在同名资源，用文件名加载时引擎只返回其中一个、另一条寻址键静默拿错对象；构建期由 `ManifestWriter` 的包内键唯一性校验拦住这类回归，场景也经包体加载而不是按文件名直接开场景。
 - **包体字节只有一个供给口：** `IBundlePayloadProvider`（开始读取 → 轮询 → 放弃）。本地来源是「第一次轮询就完成」的特例；WebGL 与小游戏的内置目录是 URL，走异步取。供给方式按「内置目录是否为 URL」在运行时判定，不按条件编译分支——否则编辑器与真机会走出两条不同路径。
 - **包体解密只有一个入口：** `BundleCache.TryDecryptPayload`，对所有来源统一生效；不要在来源里再挂解密，挂两处会让沙盒来源被解密两次。
-- **宿主必须推两条驱动线：** `NextAssetSystem.Tick` 驱动每个包的加载准入/请求消费/延迟卸载；`AsyncOperationSystem`（自动或 `ManualTick`）只驱动提交到全局调度器的操作（`InstantiateAsync`、包级清理与回收）。只推一条，另一条上的操作永不完成；契约由 `DriverContractTests` 钉住。
-- **写盘安全边界：** 新增写盘入口必须先过 `BuildPaths.IsSafeToClean`；唯一例外是 `Assets/StreamingAssets/NextAsset/<包名>`。
+- **统一驱动所有权：** `NextAssetSystem` 独占自动/手动驱动；一次 Tick 同时推进包与全局操作队列。`AsyncOperationSystem` 的驱动 API 仅委托，不另建心跳。
+- **写盘安全边界：** 构建产物仅写删工程内 `Bundles/` 的子目录、`Assets/StreamingAssets/NextAsset/<包名>` 与模拟缓存子路径；拒绝链接祖先及递归目标中的链接，包名与版本必须安全单段。公开底层构建写入入口也必须校验。
+
 - **模块知识：** `Assets/NextAsset/Editor/Collector/CONTEXT.md` 与 `Assets/NextAsset/Editor/Build/CONTEXT.md` 是源码无法推导的模块局部事实，改动对应模块前先读。

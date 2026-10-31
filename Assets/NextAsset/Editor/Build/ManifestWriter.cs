@@ -466,6 +466,9 @@ namespace NextAsset.Editor.Build
                 throw new ArgumentException("输出目录不得为空", nameof(outputDirectory));
             }
 
+            BuildPaths.RequireManagedPath(outputDirectory);
+            BuildPaths.ValidateSegment(packageName);
+            BuildPaths.ValidateSegment(packageVersion);
             if (!Directory.Exists(outputDirectory))
             {
                 Directory.CreateDirectory(outputDirectory);

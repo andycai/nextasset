@@ -29,11 +29,11 @@ namespace NextAsset.Loading.PlayMode.Tests
 
         /// <summary>夹具根目录：其下按构建约定分 `OutputCache` 与交付目录 `<版本>`。</summary>
         private static string FixtureRoot => Path.Combine(
-            Path.GetDirectoryName(Application.dataPath), "Library", "NextAssetTestFixtures", "RealEngine");
+            Path.GetDirectoryName(Application.dataPath), "Bundles", "NextAssetTestFixtures", "RealEngine");
 
         /// <summary>加密夹具根目录：与明文夹具同样的资源，构建期用 XorEncryptor 加密包体。</summary>
         private static string EncryptedFixtureRoot => Path.Combine(
-            Path.GetDirectoryName(Application.dataPath), "Library", "NextAssetTestFixtures", "RealEngineEncrypted");
+            Path.GetDirectoryName(Application.dataPath), "Bundles", "NextAssetTestFixtures", "RealEngineEncrypted");
 
         /// <summary>交付目录：构建管线把清单、版本记录与包体都写在这里。</summary>
         private static string FixtureDirectory => Path.Combine(FixtureRoot, PackageVersion);

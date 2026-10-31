@@ -16,6 +16,13 @@ namespace NextAsset.BuildToolchain.Tests
     public sealed class BuildPipelineTests
     {
         [Test]
+        public void ManifestWriter_RejectsUnmanagedDirectoryBeforeWriting()
+        {
+            Assert.Throws<InvalidOperationException>(() => new AssetBundlePayloadWriter(BuildTarget.StandaloneOSX,
+                EBundleCompression.LZ4).WriteAll(new CollectedBundle[0], Path.Combine(BuildPaths.ProjectRoot, "docs")));
+        }
+
+        [Test]
         public void BuildPaths_RejectsUnmanagedAndEscapingNames()
         {
             Assert.IsFalse(BuildPaths.IsSafeToClean(Path.Combine(BuildPaths.ProjectRoot, "docs")));

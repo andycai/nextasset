@@ -48,6 +48,23 @@ namespace NextAsset.Loading.Tests
             Assert.AreEqual(0, engine.BundleCreates);
         }
 
+        [Test]
+        public void Destroy_DrainsCustomPendingBundleAfterCompletion()
+        {
+            var engine = new FakeEngine { HoldBundleRequests = true };
+            var files = new FakeFileAccess();
+            files.Add("bundle-a", new byte[] { 1 });
+            var package = new ResourcePackage("web", EPackageMode.Offline, Manifest(),
+                files, null, engine, LoadingSettings.Default);
+            package.LoadAssetAsync("ui/a", null, 100);
+            Pump(package, 2);
+            package.Destroy();
+            Assert.AreEqual(0, engine.UnloadBundleCount);
+            engine.ReleaseAllBundles();
+            for (int i = 0; i < 4; i++) NextAsset.AsyncOperation.AsyncOperationSystem.Tick();
+            Assert.AreEqual(1, engine.UnloadBundleCount);
+        }
+
         // 跨帧就绪：加载在字节到齐之前保持进行中，到齐后成功。
         [Test]
         public void SlowProvider_IsAwaitedAcrossFrames()

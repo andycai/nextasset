@@ -94,6 +94,8 @@ namespace NextAsset.Editor.Build
 
             try
             {
+                BuildPaths.RequireManagedPath(outputDirectory);
+                foreach (var bundle in collect.Bundles) BuildPaths.ValidateSegment(bundle.BundleName);
                 IReadOnlyList<BundleArtifact> artifacts = writer.WriteAll(collect.Bundles, outputDirectory);
                 if (artifacts == null)
                 {

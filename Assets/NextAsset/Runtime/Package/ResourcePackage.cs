@@ -531,7 +531,9 @@ namespace NextAsset.Loading
             {
                 m_ProviderBuffer[i].RefreshProgress();
                 m_ProviderBuffer[i].TryResolveRequest();
-                if (m_ProviderBuffer[i].IsDestroyed)
+                if (m_ProviderBuffer[i].IsDestroyed
+                    && m_ProvidersByKey.TryGetValue(m_ProviderBuffer[i].ShareKey, out var current)
+                    && ReferenceEquals(current, m_ProviderBuffer[i]))
                 {
                     m_ProvidersByKey.Remove(m_ProviderBuffer[i].ShareKey);
                 }

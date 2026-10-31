@@ -75,7 +75,9 @@ namespace NextAsset.Manifest
                     continue;
                 }
 
-                m_AssetsByAddress[asset.Address.ToLowerInvariant()] = asset;
+                string key = asset.Address.ToLowerInvariant();
+                if (m_AssetsByAddress.ContainsKey(key)) throw new ArgumentException("资源地址重复: " + asset.Address);
+                m_AssetsByAddress.Add(key, asset);
             }
 
             for (int i = 0; i < m_Bundles.Count; i++)
@@ -86,7 +88,8 @@ namespace NextAsset.Manifest
                     continue;
                 }
 
-                m_BundlesByName[bundle.BundleName] = bundle;
+                if (m_BundlesByName.ContainsKey(bundle.BundleName)) throw new ArgumentException("包名重复: " + bundle.BundleName);
+                m_BundlesByName.Add(bundle.BundleName, bundle);
                 m_BundlesByIdentifier[bundle.BundleName] = bundle;
             }
 

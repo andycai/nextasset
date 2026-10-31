@@ -40,6 +40,7 @@ namespace NextAsset.Loading
                 if (request.IsDone) m_Cache.Engine.UnloadBundle(request);
                 else if (request.NativeOperation != null)
                     request.NativeOperation.completed += _ => m_Cache.Engine.UnloadBundle(request);
+                else AsyncOperationSystem.Submit(new DrainEngineRequest(request, () => m_Cache.Engine.UnloadBundle(request)));
             }
 
             if (Status == EOperationStatus.NotStarted) Start();
@@ -188,4 +189,22 @@ namespace NextAsset.Loading
             SetSucceeded();
         }
     }
+    // 自定义引擎可以没有 NativeOperation；仍必须在请求完成后释放结果。
+    internal sealed class DrainEngineRequest : AsyncOperationBase
+    {
+        private readonly IEngineRequest m_Request;
+        private readonly System.Action m_Release;
+        internal DrainEngineRequest(IEngineRequest request, System.Action release)
+        {
+            m_Request = request;
+            m_Release = release;
+        }
+        protected override void OnUpdate()
+        {
+            if (!m_Request.IsDone) return;
+            m_Release();
+            SetSucceeded();
+        }
+    }
+
 }

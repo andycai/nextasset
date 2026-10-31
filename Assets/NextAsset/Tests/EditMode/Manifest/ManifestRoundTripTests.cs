@@ -10,6 +10,14 @@ namespace NextAsset.Manifest.Tests
     public class ManifestRoundTripTests
     {
         [Test]
+        public void DirectManifest_RejectsDuplicateAddress()
+        {
+            Assert.Throws<ArgumentException>(() => new PackageManifest(4, "pkg", "1",
+                new[] { new AssetEntry("A", 0, "a", null), new AssetEntry("a", 0, "b", null) },
+                new[] { new BundleEntry("core", "h", 1, null, null) }));
+        }
+
+        [Test]
         public void ManifestArrays_CannotMutateStoredFactsOrIndices()
         {
             var dependencies = new[] { 1 };
@@ -35,11 +43,12 @@ namespace NextAsset.Manifest.Tests
         [TestCase("unsafe-file")]
         [TestCase("collision")]
         [TestCase("trailing")]
+        [TestCase("unsafe-header")]
         public void InvalidManifestBytes_ReturnFailureWithoutThrowing(string kind)
         {
             var writer = new BufferWriter();
             writer.WriteInt32(4);
-            writer.WriteString("pkg");
+            writer.WriteString(kind == "unsafe-header" ? "../outside" : "pkg");
             writer.WriteString("1");
             writer.WriteInt32((int)EFileNameStyle.BundleName);
             int assetCount = kind == "duplicate-asset" ? 2 : 0;

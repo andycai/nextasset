@@ -47,7 +47,7 @@ namespace NextAsset.BuildToolchain.Tests
 
         private static string NewTempDir()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "NextAssetTests", Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(BuildPaths.ProjectRoot, "Bundles", "NextAssetTests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             return directory;
         }

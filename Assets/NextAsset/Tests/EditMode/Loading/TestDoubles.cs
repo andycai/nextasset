@@ -304,8 +304,10 @@ namespace NextAsset.Loading.Tests
             return request;
         }
 
+        public int UnloadSceneCount { get; private set; }
         public void UnloadScene(Scene scene)
         {
+            UnloadSceneCount++;
         }
     }
 

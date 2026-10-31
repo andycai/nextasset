@@ -29,6 +29,15 @@ namespace NextAsset.Loading.Tests
 
             Assert.AreEqual(2, package.ProviderCount, "Single 与 Additive 必须各自持有提供者");
             Assert.AreEqual(2, engine.ScenePriorities.Count, "两种模式各应发起一次场景加载");
+            foreach (var request in engine.SceneRequests) request.Hold();
+            package.Destroy();
+            foreach (var request in engine.SceneRequests)
+            {
+                Assert.IsTrue(request.AllowSceneActivation, "销毁应解除激活屏障");
+                request.Complete();
+            }
+            for (int i = 0; i < 4; i++) NextAsset.AsyncOperation.AsyncOperationSystem.Tick();
+            Assert.AreEqual(2, engine.UnloadSceneCount, "销毁后不能遗留已创建的场景");
         }
     }
 }

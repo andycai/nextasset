@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.Manifest;
+using NextAsset.AsyncOperation;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -430,6 +431,19 @@ namespace NextAsset.Loading
         {
             IEngineRequest request = Request;
             m_Package?.Engine.UnloadScene(request != null ? request.Scene : default);
+        }
+
+        protected override void OnDestroy()
+        {
+            var request = Request;
+            if (request == null) return;
+            Request = null;
+            // 场景请求不能取消：解除 0.9 激活屏障，完成后卸载，不能卡住引擎队列。
+            request.AllowSceneActivation = true;
+            if (request.IsDone) m_Package.Engine.UnloadScene(request.Scene);
+            else if (request.NativeOperation != null)
+                request.NativeOperation.completed += _ => m_Package.Engine.UnloadScene(request.Scene);
+            else AsyncOperationSystem.Submit(new DrainEngineRequest(request, () => m_Package.Engine.UnloadScene(request.Scene)));
         }
 
         protected override void ApplyResult(IEngineRequest request)

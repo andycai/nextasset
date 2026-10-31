@@ -31,7 +31,7 @@ namespace NextAsset.BuildToolchain.Tests
             CollectResult result = CollectorRunner.Run(config, new CollectorContext { Source = source });
             Assert.IsTrue(result.Success, result.ErrorMessage);
 
-            string outputDirectory = Path.Combine(Path.GetTempPath(), "NextAssetTests", System.Guid.NewGuid().ToString("N"));
+            string outputDirectory = Path.Combine(BuildPaths.ProjectRoot, "Bundles", "NextAssetTests", System.Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(outputDirectory);
             BuildOutput build = new BuildPipelineRunner().Run(result, outputDirectory, new StubBundleWriter());
             PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");

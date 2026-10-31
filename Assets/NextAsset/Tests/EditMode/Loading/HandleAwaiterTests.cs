@@ -44,6 +44,29 @@ namespace NextAsset.Loading.Tests
         }
 
         [Test]
+        public void Completion_ReloadSameKey_KeepsReplacementProvider()
+        {
+            var package = CreatePackage();
+            m_Engine.HoldAssetRequests = true;
+            var first = package.LoadAssetAsync("ui/button", null, 100);
+            AssetHandle replacement = null;
+            first.GetAwaiter().OnCompleted(() =>
+            {
+                first.Release();
+                m_Engine.HoldAssetRequests = true;
+                replacement = package.LoadAssetAsync("ui/button", null, 100);
+            });
+            LoadingTestKit.Pump(package, 4);
+            m_Engine.ReleaseHeldAssetRequests();
+            LoadingTestKit.Pump(package, 1);
+            Assert.IsNotNull(replacement);
+            m_Engine.ReleaseHeldAssetRequests();
+            LoadingTestKit.Pump(package, 4);
+            Assert.IsTrue(replacement.IsSucceeded);
+            package.Destroy();
+        }
+
+        [Test]
         public void Completion_ReleaseInContinuation_DoesNotSkipSharedHandle()
         {
             ResourcePackage package = CreatePackage();

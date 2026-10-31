@@ -75,6 +75,12 @@ namespace NextAsset.Manifest
                 return false;
             }
 
+            if (!IsSafeFileName(packageName) || !IsSafeFileName(packageVersion))
+            {
+                error = "清单包名或版本不是安全单段名称";
+                return false;
+            }
+
             // v1 没有命名样式字段：历史产物按包名命名，样式一律按 BundleName 补齐。
             EFileNameStyle outputNameStyle = EFileNameStyle.BundleName;
             if (formatVersion >= 2)
@@ -250,8 +256,11 @@ namespace NextAsset.Manifest
 
         private static bool IsSafeFileName(string name)
         {
-            return !string.IsNullOrWhiteSpace(name) && name != "." && name != ".."
-                && name.IndexOfAny(new[] { '/', '\\', ':', '\0' }) < 0;
+            if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name == "." || name == ".."
+                || name.EndsWith(".", StringComparison.Ordinal)
+                || name.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|' }) >= 0) return false;
+            foreach (char c in name) if (char.IsControl(c)) return false;
+            return true;
         }
 
         private static bool ReadStringArray(BufferReader reader, out string[] values)
