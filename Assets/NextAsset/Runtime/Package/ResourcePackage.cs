@@ -19,6 +19,7 @@ namespace NextAsset.Loading
         private readonly List<ProviderBase> m_ProviderBuffer = new List<ProviderBase>();
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
+        private bool m_Destroyed;
 
         public ResourcePackage(
             string packageName,
@@ -464,13 +465,12 @@ namespace NextAsset.Loading
         /// <summary>销毁包：释放该包全部提供者与包加载器，不影响其他包。</summary>
         public void Destroy()
         {
-            m_ProviderBuffer.Clear();
-            foreach (ProviderBase provider in m_ProvidersByKey.Values)
-            {
-                m_ProviderBuffer.Add(provider);
-            }
-
-            var providers = m_ProviderBuffer;
+            if (m_Destroyed) return;
+            m_Destroyed = true;
+            Cache.MarkDestroyed();
+            // 独立快照不能复用 Tick 的缓冲区：完成回调可以销毁本包。
+            var providers = new List<ProviderBase>(m_ProvidersByKey.Values);
+            m_ProvidersByKey.Clear();
             for (int i = 0; i < providers.Count; i++)
             {
                 var handles = new List<HandleBase>(providers[i].Handles);
@@ -481,8 +481,6 @@ namespace NextAsset.Loading
                 }
             }
 
-            m_ProvidersByKey.Clear();
-            Cache.MarkDestroyed();
             // 全部句柄已失效：这里必须无条件释放本机包体。依赖边会让「引用计数归零」看起来不成立，
             // 依赖方已随包一起销毁，靠 ForceUnloadUnused 会把依赖包永久留在内存里。
             Cache.ReleaseAll();
@@ -491,6 +489,11 @@ namespace NextAsset.Loading
         /// <summary>同一复用键只创建一个提供者：第二个句柄共享它，不重复调用引擎加载接口。</summary>
         private void Attach(string shareKey, Func<ProviderBase> factory, HandleBase handle)
         {
+            if (m_Destroyed)
+            {
+                handle.Invalidate("资源包已销毁");
+                return;
+            }
             if (m_ProvidersByKey.TryGetValue(shareKey, out ProviderBase existing) && !existing.IsDestroyed)
             {
                 existing.AttachHandle(handle);

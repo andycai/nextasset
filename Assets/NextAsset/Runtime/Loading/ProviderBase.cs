@@ -213,9 +213,10 @@ namespace NextAsset.Loading
             IsSucceeded = true;
             IsFailed = false;
             Error = string.Empty;
-            for (int i = 0; i < m_Handles.Count; i++)
+            var handles = m_Handles.ToArray();
+            for (int i = 0; i < handles.Length; i++)
             {
-                m_Handles[i].MarkSucceeded();
+                handles[i].MarkSucceeded();
             }
         }
 
@@ -224,9 +225,10 @@ namespace NextAsset.Loading
             IsSucceeded = false;
             IsFailed = true;
             Error = string.IsNullOrEmpty(error) ? "加载失败" : error;
-            for (int i = 0; i < m_Handles.Count; i++)
+            var handles = m_Handles.ToArray();
+            for (int i = 0; i < handles.Length; i++)
             {
-                m_Handles[i].MarkFailed(Error);
+                handles[i].MarkFailed(Error);
             }
         }
     }

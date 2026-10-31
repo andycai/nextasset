@@ -65,6 +65,7 @@ namespace NextAsset.Loading
             ProviderBase provider = Provider;
             Provider = null;
             provider?.ReleaseHandle(this);
+            MarkFailed("句柄已释放");
         }
 
         /// <summary>由提供者每帧写入引擎请求进度；越界取边界，已完成句柄不再接受写入。</summary>
@@ -91,7 +92,7 @@ namespace NextAsset.Loading
 
             if (IsDone)
             {
-                continuation();
+                InvokeContinuation(continuation);
                 return;
             }
 
@@ -119,7 +120,19 @@ namespace NextAsset.Loading
             Action[] snapshot = continuations.ToArray();
             for (int i = 0; i < snapshot.Length; i++)
             {
-                snapshot[i]();
+                InvokeContinuation(snapshot[i]);
+            }
+        }
+
+        private static void InvokeContinuation(Action continuation)
+        {
+            try
+            {
+                continuation();
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
             }
         }
 

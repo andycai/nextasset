@@ -43,6 +43,59 @@ namespace NextAsset.Loading.Tests
                 new LoadingSettings(30.0, NextAssetSettings.Default), "core", () => 100.0);
         }
 
+        [Test]
+        public void Completion_ReleaseInContinuation_DoesNotSkipSharedHandle()
+        {
+            ResourcePackage package = CreatePackage();
+            var first = package.LoadAssetAsync("ui/button", null, 100);
+            var second = package.LoadAssetAsync("ui/button", null, 100);
+            first.GetAwaiter().OnCompleted(first.Release);
+            LoadingTestKit.Pump(package, 4);
+            Assert.IsTrue(second.IsSucceeded, second.Error);
+            package.Destroy();
+        }
+
+        [Test]
+        public void ReleasePending_CompletesAndNotifiesExactlyOnce()
+        {
+            ResourcePackage package = CreatePackage();
+            var handle = package.LoadAssetAsync("ui/button", null, 100);
+            int notifications = 0;
+            handle.GetAwaiter().OnCompleted(() => notifications++);
+            handle.Release();
+            handle.Release();
+            Assert.IsTrue(handle.IsFailed);
+            Assert.AreEqual(1, notifications);
+            package.Destroy();
+        }
+
+        [Test]
+        public void Completion_DestroyInContinuation_DoesNotCorruptTraversal()
+        {
+            ResourcePackage package = CreatePackage();
+            var first = package.LoadAssetAsync("ui/button", null, 100);
+            var second = package.LoadAssetAsync("ui/button", null, 100);
+            first.GetAwaiter().OnCompleted(package.Destroy);
+            Assert.DoesNotThrow(() => LoadingTestKit.Pump(package, 4));
+            Assert.IsTrue(second.IsDone);
+            Assert.IsTrue(package.LoadAssetAsync("ui/button", null, 100).IsFailed);
+        }
+
+        [Test]
+        public void Completion_ThrowingContinuation_DoesNotSkipOtherWaiters()
+        {
+            ResourcePackage package = CreatePackage();
+            var handle = package.LoadAssetAsync("ui/button", null, 100);
+            bool continued = false;
+            handle.GetAwaiter().OnCompleted(() => throw new System.InvalidOperationException("callback probe"));
+            handle.GetAwaiter().OnCompleted(() => continued = true);
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception,
+                new System.Text.RegularExpressions.Regex("InvalidOperationException: callback probe"));
+            Assert.DoesNotThrow(() => LoadingTestKit.Pump(package, 4));
+            Assert.IsTrue(continued);
+            package.Destroy();
+        }
+
         // 核心判据：句柄未完成时 awaiter 未完成；包级 Tick 完成后 awaiter 完成且续体被调用。
         [Test]
         public void Awaiter_CompletesWhenHandleCompletes()
