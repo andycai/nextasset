@@ -31,9 +31,22 @@ namespace NextAsset.Foundation.Tests
             NextAssetSystem.DestroyAll();
         }
 
+        [Test]
+        public void ManualTakeover_DisablesBothAutoDriveEntrypoints()
+        {
+            NextAssetSystem.ResetAutoDriveForTests();
+            NextAssetSystem.EnsureAutoDrive();
+            AsyncOperationSystem.EnsureAutoDrive();
+            AsyncOperationSystem.ManualTick();
+            Assert.IsFalse(NextAssetSystem.IsAutoDriveActive);
+            Assert.IsFalse(AsyncOperationSystem.IsAutoDriveActive);
+            NextAssetSystem.EnsureAutoDrive();
+            Assert.IsFalse(NextAssetSystem.IsAutoDriveActive);
+        }
+
         // 提交到全局调度器的操作只由全局驱动推进：包级 Tick 不会推进它。
         [Test]
-        public void GlobalOperation_IsDrivenOnlyByGlobalTick()
+        public void GlobalOperation_IsDrivenByUnifiedTick()
         {
             var operation = new ProbeOperation();
             AsyncOperationSystem.Submit(operation);
@@ -43,7 +56,7 @@ namespace NextAsset.Foundation.Tests
                 NextAssetSystem.Tick();
             }
 
-            Assert.IsFalse(operation.IsDone, "包级 Tick 不应推进全局调度器上的操作");
+            Assert.IsTrue(operation.IsDone, "统一 Tick 必须同时推进全局调度器");
 
             for (int i = 0; i < 5; i++)
             {

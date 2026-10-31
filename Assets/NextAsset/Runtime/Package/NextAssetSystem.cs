@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.FileAccess;
+using NextAsset.AsyncOperation;
 using NextAsset.Manifest;
 using UnityEngine;
 #if UNITY_EDITOR
@@ -36,18 +37,16 @@ namespace NextAsset.Loading
         /// <summary>
         /// 注册自动驱动：编辑器编辑态挂接到编辑器更新循环，运行态创建隐藏常驻对象每帧推进。
         /// 幂等；手动驱动模式下不再生效。
-        /// <para>
-        /// 这条线与 <c>AsyncOperationSystem</c> 的自动驱动是两条不同的线，缺一条就会让另一条上的操作永不完成。
-        /// 提供它，是为了让宿主（不必自己写 MonoBehaviour 推帧），封装层正是那种只取句柄、不推帧的写法。
-        /// </para>
+        /// 同一驱动同时推进包队列与全局操作队列。
         /// </summary>
         public static void EnsureAutoDrive()
         {
-            if (s_ManualMode || s_AutoDriveActive)
-            {
-                return;
-            }
-
+            if (s_ManualMode) return;
+#if UNITY_EDITOR
+            if (s_AutoDriveActive && s_EditorTickRegistered && Application.isPlaying)
+                TeardownAutoDrive();
+#endif
+            if (s_AutoDriveActive) return;
             s_AutoDriveActive = true;
 #if UNITY_EDITOR
             if (!Application.isPlaying)
@@ -99,12 +98,14 @@ namespace NextAsset.Loading
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void RuntimeBootstrap()
         {
+            TeardownAutoDrive();
+            s_ManualMode = false;
             EnsureAutoDrive();
         }
 
         private static void EditorTick()
         {
-            Tick();
+            if (!Application.isPlaying) Tick();
         }
 
         private static void TeardownAutoDrive()
@@ -209,14 +210,9 @@ namespace NextAsset.Loading
 
         public static void DestroyAll()
         {
-            CopyPackagesToBuffer();
-            for (int i = 0; i < s_TickBuffer.Count; i++)
-            {
-                s_TickBuffer[i].Destroy();
-            }
-
-            s_TickBuffer.Clear();
+            var packages = new List<ResourcePackage>(s_Packages.Values);
             s_Packages.Clear();
+            foreach (var package in packages) package.Destroy();
         }
 
         public static void Tick()
@@ -228,6 +224,7 @@ namespace NextAsset.Loading
             }
 
             s_TickBuffer.Clear();
+            AsyncOperationSystem.TickScheduler();
         }
 
         /// <summary>
