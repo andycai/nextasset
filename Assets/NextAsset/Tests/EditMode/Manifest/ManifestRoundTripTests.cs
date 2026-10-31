@@ -44,6 +44,7 @@ namespace NextAsset.Manifest.Tests
         [TestCase("collision")]
         [TestCase("trailing")]
         [TestCase("unsafe-header")]
+        [TestCase("metadata-collision")]
         public void InvalidManifestBytes_ReturnFailureWithoutThrowing(string kind)
         {
             var writer = new BufferWriter();
@@ -62,7 +63,7 @@ namespace NextAsset.Manifest.Tests
             writer.WriteInt32(bundleCount);
             for (int i = 0; i < bundleCount; i++)
             {
-                writer.WriteString(kind == "unsafe-file" ? "../escape" : "core");
+                writer.WriteString(kind == "unsafe-file" ? "../escape" : kind == "metadata-collision" ? "pkg_1.bytes" : "core");
                 writer.WriteString("h"); writer.WriteUInt32(0);
                 writer.WriteInt64(kind == "negative-size" ? -1 : 1);
                 writer.WriteInt32(0); writer.WriteInt32(0);

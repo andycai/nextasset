@@ -37,6 +37,13 @@ namespace NextAsset.Manifest
             m_Bundles = Array.AsReadOnly((BundleEntry[])(bundles ?? Array.Empty<BundleEntry>()).Clone());
             m_RawFiles = Array.AsReadOnly((RawFileEntry[])(rawFiles ?? Array.Empty<RawFileEntry>()).Clone());
             OutputNameStyle = BundleFileNaming.IsDefined(outputNameStyle) ? outputNameStyle : EFileNameStyle.BundleName;
+            var files = ReservedFileNames(PackageName, PackageVersion);
+            foreach (var bundle in m_Bundles)
+                if (bundle != null && !files.Add(bundle.GetFileName(OutputNameStyle)))
+                    throw new ArgumentException("包体物理文件冲突: " + bundle.BundleName);
+            foreach (var raw in m_RawFiles)
+                if (raw != null && !files.Add(raw.FileName))
+                    throw new ArgumentException("原生文件物理文件冲突: " + raw.FileName);
             BuildIndices();
         }
 
@@ -110,6 +117,21 @@ namespace NextAsset.Manifest
 
                 m_RawFilesByAddress[key] = rawFile;
             }
+        }
+
+        internal static HashSet<string> ReservedFileNames(string packageName, string version)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                PackageFileNaming.GetManifestBinaryFileName(packageName, version),
+                PackageFileNaming.GetManifestJsonFileName(packageName, version),
+                PackageFileNaming.GetPackageHashFileName(packageName, version),
+                PackageFileNaming.GetPackageVersionFileName(packageName),
+                PackageFileNaming.GetBuildReportFileName(packageName, version),
+                PackageFileNaming.GetSimulateManifestFileName(packageName, version),
+                PackageFileNaming.GetRedundancyReportFileName(packageName, version),
+                PackageFileNaming.GetCriticalBudgetReportFileName(packageName, version),
+            };
         }
 
         /// <summary>按寻址键查询；输入统一归一为小写。不存在时返回 false 且条目为 null。</summary>

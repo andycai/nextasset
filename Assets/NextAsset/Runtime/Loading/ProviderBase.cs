@@ -427,13 +427,11 @@ namespace NextAsset.Loading
             }
         }
 
-        internal override void UnloadScene()
-        {
-            IEngineRequest request = Request;
-            m_Package?.Engine.UnloadScene(request != null ? request.Scene : default);
-        }
+        internal override void UnloadScene() => ReleaseSceneRequest();
 
-        protected override void OnDestroy()
+        protected override void OnDestroy() => ReleaseSceneRequest();
+
+        private void ReleaseSceneRequest()
         {
             var request = Request;
             if (request == null) return;

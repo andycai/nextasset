@@ -220,7 +220,7 @@ namespace NextAsset.Manifest
 
             var addresses = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var names = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-            var files = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var files = PackageManifest.ReservedFileNames(packageName, packageVersion);
             foreach (var asset in assets)
             {
                 if (string.IsNullOrWhiteSpace(asset.Address) || !addresses.Add(asset.Address))
