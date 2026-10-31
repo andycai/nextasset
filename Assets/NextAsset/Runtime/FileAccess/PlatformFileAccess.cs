@@ -12,20 +12,24 @@ namespace NextAsset.FileAccess
     public sealed class PlatformFileAccess : IFileAccess
     {
         private readonly IPlatformBridge m_Bridge;
+        private readonly string m_Prefix;
 
-        public PlatformFileAccess(IPlatformBridge bridge = null)
+        public PlatformFileAccess(IPlatformBridge bridge = null, string packageName = null)
         {
             m_Bridge = bridge ?? new UnavailablePlatformBridge();
+            if (packageName != null && (string.IsNullOrEmpty(packageName) || packageName == "." || packageName == ".." || packageName.IndexOfAny(new[] { '/', '\\', ':' }) >= 0))
+                throw new ArgumentException("包名必须是安全单段名", nameof(packageName));
+            m_Prefix = packageName == null ? string.Empty : "NextAsset/" + packageName + "/";
         }
 
         public bool Exists(string path)
         {
-            return m_Bridge.Exists(PathUtility.Normalize(path));
+            return TryResolve(path, out string resolved) && m_Bridge.Exists(resolved);
         }
 
         public FileAccessResult<byte[]> ReadAllBytes(string path)
         {
-            string normalized = PathUtility.Normalize(path);
+            if (!TryResolve(path, out string normalized)) return FileAccessResult<byte[]>.Fail("路径越出包目录");
             return m_Bridge.TryReadAllBytes(normalized, out byte[] data, out string error)
                 ? FileAccessResult<byte[]>.Ok(data)
                 : FileAccessResult<byte[]>.Fail(Describe(error));
@@ -41,7 +45,7 @@ namespace NextAsset.FileAccess
 
         public FileAccessResult WriteAllBytes(string path, byte[] data)
         {
-            string normalized = PathUtility.Normalize(path);
+            if (!TryResolve(path, out string normalized)) return FileAccessResult.Fail("路径越出包目录");
             return m_Bridge.TryWriteAllBytes(normalized, data, out string error)
                 ? FileAccessResult.Ok
                 : FileAccessResult.Fail(Describe(error));
@@ -49,7 +53,7 @@ namespace NextAsset.FileAccess
 
         public FileAccessResult Delete(string path)
         {
-            string normalized = PathUtility.Normalize(path);
+            if (!TryResolve(path, out string normalized)) return FileAccessResult.Fail("路径越出包目录");
             return m_Bridge.TryDelete(normalized, out string error)
                 ? FileAccessResult.Ok
                 : FileAccessResult.Fail(Describe(error));
@@ -57,21 +61,41 @@ namespace NextAsset.FileAccess
 
         public IReadOnlyList<string> ListFiles(string path)
         {
-            string normalized = PathUtility.Normalize(path);
+            if (!TryResolve(path, out string normalized)) return Array.Empty<string>();
             if (!m_Bridge.TryListFiles(normalized, out string[] files, out _))
             {
                 return Array.Empty<string>();
             }
 
-            return files ?? Array.Empty<string>();
+            if (string.IsNullOrEmpty(m_Prefix)) return files ?? Array.Empty<string>();
+            var relative = new List<string>();
+            foreach (string file in files ?? Array.Empty<string>())
+            {
+                string name = PathUtility.Normalize(file);
+                if (name != null && name.StartsWith(m_Prefix, StringComparison.Ordinal))
+                    relative.Add(name.Substring(m_Prefix.Length));
+            }
+            return relative;
         }
 
         public FileAccessResult<long> GetSize(string path)
         {
-            string normalized = PathUtility.Normalize(path);
+            if (!TryResolve(path, out string normalized)) return FileAccessResult<long>.Fail("路径越出包目录");
             return m_Bridge.TryGetSize(normalized, out long size, out string error)
                 ? FileAccessResult<long>.Ok(size)
                 : FileAccessResult<long>.Fail(Describe(error));
+        }
+
+        private bool TryResolve(string path, out string resolved)
+        {
+            string relative = PathUtility.Normalize(path ?? string.Empty);
+            resolved = null;
+            if (relative.StartsWith("/", StringComparison.Ordinal) || relative == ".."
+                || relative.StartsWith("../", StringComparison.Ordinal) || relative.IndexOf(':') >= 0)
+                return false;
+            resolved = m_Prefix + relative;
+            if (relative.Length == 0) resolved = resolved.TrimEnd('/');
+            return true;
         }
 
         private static string Describe(string error)

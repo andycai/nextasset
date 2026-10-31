@@ -31,6 +31,24 @@ namespace NextAsset.FileAccess.Tests
             return new SandboxFileAccess(m_TempRoot, "com.nextasset.test");
         }
 
+        [Test]
+        public void PlatformFactory_IsolatesPackagesAcrossAllFileOperations()
+        {
+            var bridge = new StubPlatformBridge();
+            var a = FileAccessFactory.Create(EFileAccessMode.Online, "a", bridge).Writable;
+            var b = FileAccessFactory.Create(EFileAccessMode.Online, "b", bridge).Writable;
+            Assert.IsTrue(a.WriteAllBytes("same", new byte[] { 1 }).Success);
+            Assert.IsFalse(b.Exists("same"));
+            Assert.IsTrue(b.WriteAllBytes("same", new byte[] { 2, 3 }).Success);
+            CollectionAssert.AreEqual(new byte[] { 1 }, a.ReadAllBytes("same").Value);
+            Assert.AreEqual(1, a.GetSize("same").Value);
+            CollectionAssert.AreEqual(new[] { "same" }, a.ListFiles(""));
+            Assert.IsTrue(a.Delete("same").Success);
+            Assert.IsTrue(b.Exists("same"));
+            Assert.IsFalse(a.WriteAllBytes("../b/escape", new byte[] { 9 }).Success);
+            Assert.IsFalse(a.ReadAllBytes("/b/same").Success);
+        }
+
         // AC-1 / REQ-4：写入后整体读取，逐字节相等。
         [Test]
         public void Sandbox_WriteThenRead_RoundTripsBytesExactly()

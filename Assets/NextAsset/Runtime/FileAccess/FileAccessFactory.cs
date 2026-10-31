@@ -63,7 +63,7 @@ namespace NextAsset.FileAccess
         {
             if (platformBridge != null)
             {
-                return new PlatformFileAccess(platformBridge);
+                return new PlatformFileAccess(platformBridge, packageName);
             }
 
             // 包体解密不在这里挂载：所有来源的字节都在 BundleCache.TryReadPayload 的单一入口解密，
