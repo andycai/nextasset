@@ -67,8 +67,8 @@ namespace NextAsset.BuildToolchain.Tests
                 SimulateManifestSerializer.TryFromBytes(simulateBytes, out SimulateManifest loaded, out string error),
                 error);
 
-            Assert.AreEqual(manifest.Assets.Length, loaded.BaseManifest.Assets.Length);
-            for (int i = 0; i < manifest.Assets.Length; i++)
+            Assert.AreEqual(manifest.Assets.Count, loaded.BaseManifest.Assets.Count);
+            for (int i = 0; i < manifest.Assets.Count; i++)
             {
                 Assert.AreEqual(manifest.Assets[i].Address, loaded.BaseManifest.Assets[i].Address);
                 Assert.AreEqual(manifest.Assets[i].BundleIndex, loaded.BaseManifest.Assets[i].BundleIndex);
@@ -77,7 +77,7 @@ namespace NextAsset.BuildToolchain.Tests
                     loaded.BaseManifest.Assets[i].DependencyBundleIndices);
             }
 
-            Assert.AreEqual(manifest.Assets.Length, loaded.ProjectPathsByAddress.Count);
+            Assert.AreEqual(manifest.Assets.Count, loaded.ProjectPathsByAddress.Count);
             string assetAddress = result.AddressByPath["Assets/A/a.png"];
             Assert.AreEqual("Assets/A/a.png", loaded.ProjectPathsByAddress[assetAddress]);
             Assert.IsTrue(loaded.IdentifiersByAddress.ContainsKey(assetAddress));

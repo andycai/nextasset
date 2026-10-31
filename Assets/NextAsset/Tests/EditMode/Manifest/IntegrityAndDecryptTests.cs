@@ -83,8 +83,8 @@ namespace NextAsset.Manifest.Tests
 
             Assert.AreEqual(verified.PackageName, uncheckedManifest.PackageName);
             Assert.AreEqual(verified.PackageVersion, uncheckedManifest.PackageVersion);
-            Assert.AreEqual(verified.Assets.Length, uncheckedManifest.Assets.Length);
-            for (int i = 0; i < verified.Assets.Length; i++)
+            Assert.AreEqual(verified.Assets.Count, uncheckedManifest.Assets.Count);
+            for (int i = 0; i < verified.Assets.Count; i++)
             {
                 Assert.AreEqual(verified.Assets[i].Address, uncheckedManifest.Assets[i].Address);
                 Assert.AreEqual(verified.Assets[i].AssetName, uncheckedManifest.Assets[i].AssetName);

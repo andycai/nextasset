@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 
 namespace NextAsset.Manifest
 {
@@ -25,8 +26,8 @@ namespace NextAsset.Manifest
             FileHash = fileHash ?? string.Empty;
             FileCrc = fileCrc;
             FileSize = fileSize;
-            AssetAddresses = assetAddresses ?? Array.Empty<string>();
-            Tags = tags ?? Array.Empty<string>();
+            m_AssetAddresses = Array.AsReadOnly((string[])(assetAddresses ?? Array.Empty<string>()).Clone());
+            m_Tags = Array.AsReadOnly((string[])(tags ?? Array.Empty<string>()).Clone());
         }
 
         public string BundleName { get; }
@@ -38,9 +39,11 @@ namespace NextAsset.Manifest
 
         public long FileSize { get; }
 
-        public string[] AssetAddresses { get; }
+        private readonly ReadOnlyCollection<string> m_AssetAddresses;
+        public ReadOnlyCollection<string> AssetAddresses => m_AssetAddresses;
 
-        public string[] Tags { get; }
+        private readonly ReadOnlyCollection<string> m_Tags;
+        public ReadOnlyCollection<string> Tags => m_Tags;
 
         /// <summary>按清单记录的命名样式求磁盘上的物理文件名。</summary>
         public string GetFileName(EFileNameStyle style)

@@ -30,9 +30,9 @@ namespace NextAsset.Manifest
                 writer.WriteInt32((int)manifest.OutputNameStyle);
             }
 
-            AssetEntry[] assets = manifest.Assets ?? Array.Empty<AssetEntry>();
-            writer.WriteInt32(assets.Length);
-            for (int i = 0; i < assets.Length; i++)
+            var assets = manifest.Assets;
+            writer.WriteInt32(assets.Count);
+            for (int i = 0; i < assets.Count; i++)
             {
                 AssetEntry asset = assets[i];
                 if (asset == null)
@@ -48,12 +48,13 @@ namespace NextAsset.Manifest
                     writer.WriteString(asset.AssetPath);
                 }
 
-                writer.WriteInt32Array(asset.DependencyBundleIndices ?? Array.Empty<int>());
+                writer.WriteInt32(asset.DependencyBundleIndices.Count);
+                foreach (int dependency in asset.DependencyBundleIndices) writer.WriteInt32(dependency);
             }
 
-            BundleEntry[] bundles = manifest.Bundles ?? Array.Empty<BundleEntry>();
-            writer.WriteInt32(bundles.Length);
-            for (int i = 0; i < bundles.Length; i++)
+            var bundles = manifest.Bundles;
+            writer.WriteInt32(bundles.Count);
+            for (int i = 0; i < bundles.Count; i++)
             {
                 BundleEntry bundle = bundles[i];
                 if (bundle == null)
@@ -75,9 +76,9 @@ namespace NextAsset.Manifest
 
             if (!legacyRawFiles)
             {
-                RawFileEntry[] rawFiles = manifest.RawFiles ?? Array.Empty<RawFileEntry>();
-                writer.WriteInt32(rawFiles.Length);
-                for (int i = 0; i < rawFiles.Length; i++)
+                var rawFiles = manifest.RawFiles;
+                writer.WriteInt32(rawFiles.Count);
+                for (int i = 0; i < rawFiles.Count; i++)
                 {
                     RawFileEntry rawFile = rawFiles[i];
                     if (rawFile == null)
@@ -95,7 +96,7 @@ namespace NextAsset.Manifest
             return IntegrityCheck.Wrap(writer.ToArray());
         }
 
-        private static void WriteStringArray(BufferWriter writer, string[] values)
+        private static void WriteStringArray(BufferWriter writer, System.Collections.Generic.IReadOnlyList<string> values)
         {
             if (values == null)
             {
@@ -103,8 +104,8 @@ namespace NextAsset.Manifest
                 return;
             }
 
-            writer.WriteInt32(values.Length);
-            for (int i = 0; i < values.Length; i++)
+            writer.WriteInt32(values.Count);
+            for (int i = 0; i < values.Count; i++)
             {
                 writer.WriteString(values[i] ?? string.Empty);
             }

@@ -298,7 +298,7 @@ namespace NextAsset.Editor.Build
 
             var projectPaths = new Dictionary<string, string>(StringComparer.Ordinal);
             var identifiers = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (int i = 0; i < manifest.Assets.Length; i++)
+            for (int i = 0; i < manifest.Assets.Count; i++)
             {
                 string address = manifest.Assets[i].Address;
                 if (addressToPath.TryGetValue(address, out string path))

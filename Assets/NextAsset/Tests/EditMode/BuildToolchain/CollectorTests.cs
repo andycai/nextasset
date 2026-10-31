@@ -235,7 +235,7 @@ namespace NextAsset.BuildToolchain.Tests
                 ManifestDeserializer.TryRead(manifestBytes, ManifestReadOptions.Default, out PackageManifest manifest, out string error),
                 error);
             Assert.AreEqual("com.nextasset.test", manifest.PackageName);
-            Assert.AreEqual(2, manifest.Bundles.Length);
+            Assert.AreEqual(2, manifest.Bundles.Count);
 
             Assert.IsTrue(File.Exists(Path.Combine(
                 outputDirectory, PackageFileNaming.GetManifestJsonFileName("com.nextasset.test", "2.3.4"))));
@@ -299,7 +299,7 @@ namespace NextAsset.BuildToolchain.Tests
                     out PackageManifest manifest,
                     out string error),
                 error);
-            Assert.AreEqual(3, manifest.Assets.Length);
+            Assert.AreEqual(3, manifest.Assets.Count);
         }
 
         // T-05 DoD：构建失败时不写出任何运行期产物。
@@ -344,7 +344,7 @@ namespace NextAsset.BuildToolchain.Tests
             string outputDirectory = NewTempDir();
             BuildOutput build = new BuildPipelineRunner().Run(result, outputDirectory, new StubBundleWriter());
             PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
-            for (int i = 0; i < manifest.Assets.Length; i++)
+            for (int i = 0; i < manifest.Assets.Count; i++)
             {
                 StringAssert.DoesNotContain("skip", manifest.Assets[i].Address);
             }
@@ -437,7 +437,7 @@ namespace NextAsset.BuildToolchain.Tests
             BuildOutput build = new BuildPipelineRunner().Run(result, NewTempDir(), new StubBundleWriter());
             PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
 
-            for (int i = 0; i < manifest.Bundles.Length; i++)
+            for (int i = 0; i < manifest.Bundles.Count; i++)
             {
                 BundleArtifact artifact = null;
                 for (int b = 0; b < build.Bundles.Count; b++)

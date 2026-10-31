@@ -87,7 +87,7 @@ namespace NextAsset.Loading
                 return false;
             }
 
-            if (entry.BundleIndex < 0 || entry.BundleIndex >= Manifest.Bundles.Length)
+            if (entry.BundleIndex < 0 || entry.BundleIndex >= Manifest.Bundles.Count)
             {
                 error = "包下标越界: " + entry.BundleIndex;
                 entry = null;
@@ -114,10 +114,10 @@ namespace NextAsset.Loading
             var dependencies = new List<BundleLoader>();
             if (entry != null && entry.DependencyBundleIndices != null && Manifest != null)
             {
-                for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
+                for (int i = 0; i < entry.DependencyBundleIndices.Count; i++)
                 {
                     int index = entry.DependencyBundleIndices[i];
-                    if (index < 0 || index >= Manifest.Bundles.Length)
+                    if (index < 0 || index >= Manifest.Bundles.Count)
                     {
                         continue;
                     }
@@ -295,10 +295,10 @@ namespace NextAsset.Loading
             long total = RemainingBytesOf(bundle, new HashSet<string>(StringComparer.Ordinal));
             if (entry.DependencyBundleIndices != null)
             {
-                for (int i = 0; i < entry.DependencyBundleIndices.Length; i++)
+                for (int i = 0; i < entry.DependencyBundleIndices.Count; i++)
                 {
                     int index = entry.DependencyBundleIndices[i];
-                    if (index < 0 || index >= Manifest.Bundles.Length)
+                    if (index < 0 || index >= Manifest.Bundles.Count)
                     {
                         continue;
                     }
@@ -427,8 +427,8 @@ namespace NextAsset.Loading
                 return false;
             }
 
-            BundleEntry[] bundles = Manifest.Bundles;
-            for (int i = 0; i < bundles.Length; i++)
+            var bundles = Manifest.Bundles;
+            for (int i = 0; i < bundles.Count; i++)
             {
                 BundleEntry bundle = bundles[i];
                 if (bundle == null)

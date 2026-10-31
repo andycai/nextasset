@@ -145,7 +145,7 @@ namespace NextAsset.Loading.PlayMode.Tests
         public void AC1_ManifestLoadKey_ExistsInsideBundle()
         {
             PackageManifest manifest = LoadFixtureManifest(out string directory);
-            Assert.IsTrue(manifest.Assets.Length >= 2, "夹具应包含两个同名资源");
+            Assert.IsTrue(manifest.Assets.Count >= 2, "夹具应包含两个同名资源");
 
             string bundlePath = Path.Combine(directory, manifest.Bundles[0].GetFileName(manifest.OutputNameStyle));
             AssetBundle bundle = AssetBundle.LoadFromFile(bundlePath);
@@ -154,7 +154,7 @@ namespace NextAsset.Loading.PlayMode.Tests
             {
                 string[] keys = bundle.GetAllAssetNames();
                 Assert.IsNotEmpty(keys, "包体里应至少有一个资源键");
-                for (int i = 0; i < manifest.Assets.Length; i++)
+                for (int i = 0; i < manifest.Assets.Count; i++)
                 {
                     string loadKey = manifest.Assets[i].AssetPath;
                     Assert.IsTrue(Array.IndexOf(keys, loadKey) >= 0,
@@ -172,7 +172,7 @@ namespace NextAsset.Loading.PlayMode.Tests
         public IEnumerator AC2_SameBundleDuplicateNames_ResolveToOwnAsset()
         {
             PackageManifest manifest = LoadFixtureManifest(out string directory);
-            Assert.IsTrue(manifest.Assets.Length >= 2, "夹具应包含两个同名资源");
+            Assert.IsTrue(manifest.Assets.Count >= 2, "夹具应包含两个同名资源");
 
             var files = new BuiltinFileAccess(directory);
             var package = new ResourcePackage("real", EPackageMode.Offline, manifest, files, null, null,
@@ -201,7 +201,7 @@ namespace NextAsset.Loading.PlayMode.Tests
         public IEnumerator AC3_EncryptedBuild_LoadsWithMatchingDecryptor()
         {
             PackageManifest manifest = LoadManifestFrom(EncryptedFixtureDirectory, out string directory);
-            Assert.IsTrue(manifest.Assets.Length >= 1, "加密夹具应至少包含一个资源");
+            Assert.IsTrue(manifest.Assets.Count >= 1, "加密夹具应至少包含一个资源");
 
             // 先证明夹具确实是密文：未挂解密器时引擎无法识别包体。
             // 这条负向路径必然让引擎打一条解压失败的错误日志，先在本地声明期望，避免它被判为未处理日志。

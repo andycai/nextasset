@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEngine;
 
 namespace NextAsset.Manifest
@@ -52,9 +53,9 @@ namespace NextAsset.Manifest
                 throw new ArgumentNullException(nameof(manifest));
             }
 
-            AssetEntry[] assets = manifest.Assets ?? Array.Empty<AssetEntry>();
-            var jsonAssets = new ManifestJsonAsset[assets.Length];
-            for (int i = 0; i < assets.Length; i++)
+            var assets = manifest.Assets;
+            var jsonAssets = new ManifestJsonAsset[assets.Count];
+            for (int i = 0; i < assets.Count; i++)
             {
                 jsonAssets[i] = new ManifestJsonAsset
                 {
@@ -62,13 +63,13 @@ namespace NextAsset.Manifest
                     BundleIndex = assets[i].BundleIndex,
                     AssetName = assets[i].AssetName,
                     AssetPath = assets[i].AssetPath,
-                    DependencyBundleIndices = assets[i].DependencyBundleIndices ?? Array.Empty<int>(),
+                    DependencyBundleIndices = assets[i].DependencyBundleIndices.ToArray(),
                 };
             }
 
-            BundleEntry[] bundles = manifest.Bundles ?? Array.Empty<BundleEntry>();
-            var jsonBundles = new ManifestJsonBundle[bundles.Length];
-            for (int i = 0; i < bundles.Length; i++)
+            var bundles = manifest.Bundles;
+            var jsonBundles = new ManifestJsonBundle[bundles.Count];
+            for (int i = 0; i < bundles.Count; i++)
             {
                 BundleEntry bundle = bundles[i];
                 jsonBundles[i] = new ManifestJsonBundle
@@ -78,8 +79,8 @@ namespace NextAsset.Manifest
                     FileHash = bundle.FileHash,
                     FileCrc = bundle.FileCrc,
                     FileSize = bundle.FileSize,
-                    AssetAddresses = bundle.AssetAddresses ?? Array.Empty<string>(),
-                    Tags = bundle.Tags ?? Array.Empty<string>(),
+                    AssetAddresses = bundle.AssetAddresses.ToArray(),
+                    Tags = bundle.Tags.ToArray(),
                 };
             }
 

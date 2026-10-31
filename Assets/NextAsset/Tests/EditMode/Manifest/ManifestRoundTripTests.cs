@@ -9,6 +9,72 @@ namespace NextAsset.Manifest.Tests
     [TestFixture]
     public class ManifestRoundTripTests
     {
+        [Test]
+        public void ManifestArrays_CannotMutateStoredFactsOrIndices()
+        {
+            var dependencies = new[] { 1 };
+            var asset = new AssetEntry("a", 0, "a", dependencies);
+            var assets = new[] { asset };
+            var manifest = new PackageManifest(4, "pkg", "1", assets,
+                new[] { new BundleEntry("core", "h", 1, new[] { "a" }, new string[0]),
+                    new BundleEntry("dep", "h2", 1, new string[0], new string[0]) });
+            assets[0] = null;
+            dependencies[0] = 99;
+            Assert.Throws<NotSupportedException>(() => ((System.Collections.Generic.IList<AssetEntry>)manifest.Assets)[0] = null);
+            Assert.Throws<NotSupportedException>(() => ((System.Collections.Generic.IList<int>)asset.DependencyBundleIndices)[0] = 88);
+            Assert.AreSame(asset, manifest.Assets[0]);
+            Assert.AreEqual(1, asset.DependencyBundleIndices[0]);
+            Assert.IsTrue(manifest.TryGetAsset("a", out var found));
+            Assert.AreSame(asset, found);
+        }
+
+        [TestCase("duplicate-asset")]
+        [TestCase("duplicate-bundle")]
+        [TestCase("duplicate-raw")]
+        [TestCase("negative-size")]
+        [TestCase("unsafe-file")]
+        [TestCase("collision")]
+        [TestCase("trailing")]
+        public void InvalidManifestBytes_ReturnFailureWithoutThrowing(string kind)
+        {
+            var writer = new BufferWriter();
+            writer.WriteInt32(4);
+            writer.WriteString("pkg");
+            writer.WriteString("1");
+            writer.WriteInt32((int)EFileNameStyle.BundleName);
+            int assetCount = kind == "duplicate-asset" ? 2 : 0;
+            writer.WriteInt32(assetCount);
+            for (int i = 0; i < assetCount; i++)
+            {
+                writer.WriteString("a"); writer.WriteInt32(0); writer.WriteString("a");
+                writer.WriteString("a"); writer.WriteInt32Array(new int[0]);
+            }
+            int bundleCount = kind == "duplicate-bundle" ? 2 : 1;
+            writer.WriteInt32(bundleCount);
+            for (int i = 0; i < bundleCount; i++)
+            {
+                writer.WriteString(kind == "unsafe-file" ? "../escape" : "core");
+                writer.WriteString("h"); writer.WriteUInt32(0);
+                writer.WriteInt64(kind == "negative-size" ? -1 : 1);
+                writer.WriteInt32(0); writer.WriteInt32(0);
+            }
+            int rawCount = kind == "duplicate-raw" ? 2 : kind == "collision" ? 1 : 0;
+            writer.WriteInt32(rawCount);
+            for (int i = 0; i < rawCount; i++)
+            {
+                writer.WriteString("raw"); writer.WriteString(kind == "collision" ? "core" : "raw" + i);
+                writer.WriteInt64(1); writer.WriteUInt32(0);
+            }
+            if (kind == "trailing") writer.WriteInt32(123);
+            Assert.DoesNotThrow(() =>
+            {
+                Assert.IsFalse(ManifestDeserializer.TryRead(writer.ToArray(),
+                    new ManifestReadOptions { VerifyIntegrity = false }, out var result, out var error));
+                Assert.IsNull(result);
+                Assert.IsNotEmpty(error);
+            });
+        }
+
         private static PackageManifest BuildManifest()
         {
             var assets = new[]
@@ -35,8 +101,8 @@ namespace NextAsset.Manifest.Tests
             Assert.AreEqual(source.FormatVersion, loaded.FormatVersion);
             Assert.AreEqual(source.PackageName, loaded.PackageName);
             Assert.AreEqual(source.PackageVersion, loaded.PackageVersion);
-            Assert.AreEqual(source.Assets.Length, loaded.Assets.Length);
-            for (int i = 0; i < source.Assets.Length; i++)
+            Assert.AreEqual(source.Assets.Count, loaded.Assets.Count);
+            for (int i = 0; i < source.Assets.Count; i++)
             {
                 AssetEntry expected = source.Assets[i];
                 AssetEntry actual = loaded.Assets[i];
@@ -46,8 +112,8 @@ namespace NextAsset.Manifest.Tests
                 CollectionAssert.AreEqual(expected.DependencyBundleIndices, actual.DependencyBundleIndices);
             }
 
-            Assert.AreEqual(source.Bundles.Length, loaded.Bundles.Length);
-            for (int i = 0; i < source.Bundles.Length; i++)
+            Assert.AreEqual(source.Bundles.Count, loaded.Bundles.Count);
+            for (int i = 0; i < source.Bundles.Count; i++)
             {
                 BundleEntry expected = source.Bundles[i];
                 BundleEntry actual = loaded.Bundles[i];

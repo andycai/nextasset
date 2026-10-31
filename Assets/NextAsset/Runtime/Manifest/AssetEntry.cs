@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 
 namespace NextAsset.Manifest
 {
@@ -30,7 +31,7 @@ namespace NextAsset.Manifest
             BundleIndex = bundleIndex;
             AssetName = assetName ?? throw new ArgumentNullException(nameof(assetName));
             AssetPath = string.IsNullOrEmpty(assetPath) ? AssetName : assetPath;
-            DependencyBundleIndices = dependencyBundleIndices ?? Array.Empty<int>();
+            m_DependencyBundleIndices = Array.AsReadOnly((int[])(dependencyBundleIndices ?? Array.Empty<int>()).Clone());
         }
 
         public string Address { get; }
@@ -43,6 +44,7 @@ namespace NextAsset.Manifest
         /// <summary>包内加载键：真机为包内完整资源路径（小写），编辑器模拟为工程路径。</summary>
         public string AssetPath { get; }
 
-        public int[] DependencyBundleIndices { get; }
+        private readonly ReadOnlyCollection<int> m_DependencyBundleIndices;
+        public ReadOnlyCollection<int> DependencyBundleIndices => m_DependencyBundleIndices;
     }
 }

@@ -35,8 +35,8 @@ namespace SpaceShooter.Editor
                 }
                 else
                 {
-                    report.AppendLine("manifest assets=" + package.Manifest.Assets.Length
-                        + " bundles=" + package.Manifest.Bundles.Length);
+                    report.AppendLine("manifest assets=" + package.Manifest.Assets.Count
+                        + " bundles=" + package.Manifest.Bundles.Count);
 
                     VerifyManifest(report, failures, package);
                     LoadAll(report, failures, package);

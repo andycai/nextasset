@@ -66,8 +66,8 @@ namespace NextAsset.Loading
             {
                 builder.Append("manifest: version=").Append(package.Manifest.PackageVersion)
                     .Append(" format=").Append(package.Manifest.FormatVersion)
-                    .Append(" assets=").Append(package.Manifest.Assets.Length)
-                    .Append(" bundles=").Append(package.Manifest.Bundles.Length)
+                    .Append(" assets=").Append(package.Manifest.Assets.Count)
+                    .Append(" bundles=").Append(package.Manifest.Bundles.Count)
                     .AppendLine();
             }
             else

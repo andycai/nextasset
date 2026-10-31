@@ -59,14 +59,14 @@ namespace NextAsset.Editor.Build
         }
 
         /// <summary>包标签是否命中给定标签集合中的任意一个。</summary>
-        public static bool HasAnyTag(string[] bundleTags, string[] wanted)
+        public static bool HasAnyTag(System.Collections.Generic.IReadOnlyList<string> bundleTags, string[] wanted)
         {
             if (wanted == null || wanted.Length == 0 || bundleTags == null)
             {
                 return false;
             }
 
-            for (int i = 0; i < bundleTags.Length; i++)
+            for (int i = 0; i < bundleTags.Count; i++)
             {
                 for (int j = 0; j < wanted.Length; j++)
                 {

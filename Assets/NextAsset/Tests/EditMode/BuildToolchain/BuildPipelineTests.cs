@@ -422,13 +422,13 @@ namespace NextAsset.BuildToolchain.Tests
             CollectionAssert.Contains(b.DependencyBundleIndices, shared.BundleIndex);
             Assert.AreEqual(
                 -1,
-                Array.IndexOf(b.DependencyBundleIndices, b.BundleIndex),
+                b.DependencyBundleIndices.IndexOf(b.BundleIndex),
                 "依赖下标不得包含自身所在包");
 
             Assert.IsTrue(manifest.TryGetAsset("assets/a/a", out AssetEntry a));
             Assert.AreEqual(
                 -1,
-                Array.IndexOf(a.DependencyBundleIndices, a.BundleIndex),
+                a.DependencyBundleIndices.IndexOf(a.BundleIndex),
                 "同包依赖不得登记成跨包依赖");
         }
 
@@ -532,9 +532,9 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.AreEqual(manifest.PackageName, parsed.PackageName);
             Assert.AreEqual(manifest.PackageVersion, parsed.PackageVersion);
             Assert.AreEqual("BundleName_HashName", parsed.OutputNameStyle);
-            Assert.AreEqual(manifest.Assets.Length, parsed.Assets.Length);
-            Assert.AreEqual(manifest.Bundles.Length, parsed.Bundles.Length);
-            for (int i = 0; i < manifest.Bundles.Length; i++)
+            Assert.AreEqual(manifest.Assets.Count, parsed.Assets.Length);
+            Assert.AreEqual(manifest.Bundles.Count, parsed.Bundles.Length);
+            for (int i = 0; i < manifest.Bundles.Count; i++)
             {
                 Assert.AreEqual(manifest.Bundles[i].BundleName, parsed.Bundles[i].BundleName);
                 Assert.AreEqual(manifest.Bundles[i].FileHash, parsed.Bundles[i].FileHash);
@@ -577,18 +577,19 @@ namespace NextAsset.BuildToolchain.Tests
             writer.WriteInt32(1);
             writer.WriteString(manifest.PackageName);
             writer.WriteString(manifest.PackageVersion);
-            writer.WriteInt32(manifest.Assets.Length);
-            for (int i = 0; i < manifest.Assets.Length; i++)
+            writer.WriteInt32(manifest.Assets.Count);
+            for (int i = 0; i < manifest.Assets.Count; i++)
             {
                 AssetEntry asset = manifest.Assets[i];
                 writer.WriteString(asset.Address);
                 writer.WriteInt32(asset.BundleIndex);
                 writer.WriteString(asset.AssetName);
-                writer.WriteInt32Array(asset.DependencyBundleIndices);
+                writer.WriteInt32(asset.DependencyBundleIndices.Count);
+                foreach (int index in asset.DependencyBundleIndices) writer.WriteInt32(index);
             }
 
-            writer.WriteInt32(manifest.Bundles.Length);
-            for (int i = 0; i < manifest.Bundles.Length; i++)
+            writer.WriteInt32(manifest.Bundles.Count);
+            for (int i = 0; i < manifest.Bundles.Count; i++)
             {
                 BundleEntry bundle = manifest.Bundles[i];
                 writer.WriteString(bundle.BundleName);

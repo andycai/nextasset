@@ -368,7 +368,7 @@ namespace NextAsset.Loading
             // 场景加载会退化成「按名字碰运气」。编辑器模拟下该包为空包，加载器立即就绪。
             BundleEntry bundleEntry = m_Package.Manifest != null
                 && m_Entry.BundleIndex >= 0
-                && m_Entry.BundleIndex < m_Package.Manifest.Bundles.Length
+                && m_Entry.BundleIndex < m_Package.Manifest.Bundles.Count
                     ? m_Package.Manifest.Bundles[m_Entry.BundleIndex]
                     : null;
 

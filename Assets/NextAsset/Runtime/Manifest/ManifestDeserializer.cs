@@ -44,7 +44,8 @@ namespace NextAsset.Manifest
             }
             else
             {
-                payload = plain;
+                // 未校验模式也识别标准 CRC 封装；裸字段布局仍供工具和测试使用。
+                payload = IntegrityCheck.TryUnwrap(plain, out var unwrapped, out _) ? unwrapped : plain;
             }
 
             var reader = new BufferReader(payload);
@@ -168,8 +169,8 @@ namespace NextAsset.Manifest
                     return false;
                 }
 
-                int[] dependencies = assets[i].DependencyBundleIndices;
-                for (int d = 0; d < dependencies.Length; d++)
+                var dependencies = assets[i].DependencyBundleIndices;
+                for (int d = 0; d < dependencies.Count; d++)
                 {
                     if (dependencies[d] < 0 || dependencies[d] >= bundleCount)
                     {
@@ -205,10 +206,52 @@ namespace NextAsset.Manifest
                 }
             }
 
+            if (reader.Remaining != 0)
+            {
+                error = "清单含多余尾部字节";
+                return false;
+            }
+
+            var addresses = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var names = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            var files = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var asset in assets)
+            {
+                if (string.IsNullOrWhiteSpace(asset.Address) || !addresses.Add(asset.Address))
+                {
+                    error = "资源地址为空或重复: " + asset.Address;
+                    return false;
+                }
+            }
+            foreach (var bundle in bundles)
+            {
+                if (!IsSafeFileName(bundle.BundleName) || !names.Add(bundle.BundleName)
+                    || bundle.FileSize < 0 || !IsSafeFileName(bundle.GetFileName(outputNameStyle))
+                    || !files.Add(bundle.GetFileName(outputNameStyle)))
+                {
+                    error = "包条目名称、大小或物理文件冲突: " + bundle.BundleName;
+                    return false;
+                }
+            }
+            foreach (var raw in rawFiles)
+            {
+                if (string.IsNullOrWhiteSpace(raw.Address) || !addresses.Add(raw.Address)
+                    || !IsSafeFileName(raw.FileName) || raw.FileSize < 0 || !files.Add(raw.FileName))
+                {
+                    error = "原生文件地址、大小或物理文件冲突: " + raw.Address;
+                    return false;
+                }
+            }
             manifest = new PackageManifest(
                 formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle, rawFiles);
             error = string.Empty;
             return true;
+        }
+
+        private static bool IsSafeFileName(string name)
+        {
+            return !string.IsNullOrWhiteSpace(name) && name != "." && name != ".."
+                && name.IndexOfAny(new[] { '/', '\\', ':', '\0' }) < 0;
         }
 
         private static bool ReadStringArray(BufferReader reader, out string[] values)

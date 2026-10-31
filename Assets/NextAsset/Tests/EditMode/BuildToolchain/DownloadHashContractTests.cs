@@ -36,7 +36,7 @@ namespace NextAsset.BuildToolchain.Tests
             BuildOutput build = new BuildPipelineRunner().Run(result, outputDirectory, new StubBundleWriter());
             PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
 
-            for (int i = 0; i < manifest.Bundles.Length; i++)
+            for (int i = 0; i < manifest.Bundles.Count; i++)
             {
                 BundleArtifact artifact = null;
                 for (int b = 0; b < build.Bundles.Count; b++)

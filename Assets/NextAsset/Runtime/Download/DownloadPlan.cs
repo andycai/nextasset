@@ -56,8 +56,8 @@ namespace NextAsset.Download
             }
 
             var plan = new List<DownloadPlanEntry>();
-            BundleEntry[] bundles = manifest.Bundles;
-            for (int i = 0; i < bundles.Length; i++)
+            var bundles = manifest.Bundles;
+            for (int i = 0; i < bundles.Count; i++)
             {
                 BundleEntry bundle = bundles[i];
                 if (bundle == null || !MatchesTags(bundle.Tags, tags))
@@ -124,7 +124,7 @@ namespace NextAsset.Download
             HashSet<string> included,
             List<DownloadPlanEntry> plan)
         {
-            if (bundleIndex < 0 || bundleIndex >= manifest.Bundles.Length)
+            if (bundleIndex < 0 || bundleIndex >= manifest.Bundles.Count)
             {
                 return;
             }
@@ -137,16 +137,16 @@ namespace NextAsset.Download
 
             AddEntry(manifest, bundle, local, forceAll, plan);
 
-            AssetEntry[] assets = manifest.Assets;
-            for (int i = 0; i < assets.Length; i++)
+            var assets = manifest.Assets;
+            for (int i = 0; i < assets.Count; i++)
             {
                 if (assets[i] == null || assets[i].BundleIndex != bundleIndex)
                 {
                     continue;
                 }
 
-                int[] dependencies = assets[i].DependencyBundleIndices;
-                for (int d = 0; d < dependencies.Length; d++)
+                var dependencies = assets[i].DependencyBundleIndices;
+                for (int d = 0; d < dependencies.Count; d++)
                 {
                     AddWithDependencies(manifest, dependencies[d], local, forceAll, included, plan);
                 }
@@ -220,7 +220,7 @@ namespace NextAsset.Download
             return EDownloadPlanReason.SizeMismatch;
         }
 
-        private static bool MatchesTags(string[] tags, string[] wanted)
+        private static bool MatchesTags(IReadOnlyList<string> tags, string[] wanted)
         {
             if (wanted == null || wanted.Length == 0)
             {
@@ -232,7 +232,7 @@ namespace NextAsset.Download
                 return false;
             }
 
-            for (int i = 0; i < tags.Length; i++)
+            for (int i = 0; i < tags.Count; i++)
             {
                 for (int j = 0; j < wanted.Length; j++)
                 {

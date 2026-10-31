@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Collections.Generic;
 
 namespace NextAsset.Manifest
@@ -32,9 +33,9 @@ namespace NextAsset.Manifest
             FormatVersion = formatVersion;
             PackageName = packageName ?? string.Empty;
             PackageVersion = packageVersion ?? string.Empty;
-            Assets = assets ?? Array.Empty<AssetEntry>();
-            Bundles = bundles ?? Array.Empty<BundleEntry>();
-            RawFiles = rawFiles ?? Array.Empty<RawFileEntry>();
+            m_Assets = Array.AsReadOnly((AssetEntry[])(assets ?? Array.Empty<AssetEntry>()).Clone());
+            m_Bundles = Array.AsReadOnly((BundleEntry[])(bundles ?? Array.Empty<BundleEntry>()).Clone());
+            m_RawFiles = Array.AsReadOnly((RawFileEntry[])(rawFiles ?? Array.Empty<RawFileEntry>()).Clone());
             OutputNameStyle = BundleFileNaming.IsDefined(outputNameStyle) ? outputNameStyle : EFileNameStyle.BundleName;
             BuildIndices();
         }
@@ -48,12 +49,15 @@ namespace NextAsset.Manifest
         /// <summary>包体命名样式；旧清单没有该字段时按 BundleName 处理。</summary>
         public EFileNameStyle OutputNameStyle { get; }
 
-        public AssetEntry[] Assets { get; }
+        private readonly ReadOnlyCollection<AssetEntry> m_Assets;
+        public ReadOnlyCollection<AssetEntry> Assets => m_Assets;
 
-        public BundleEntry[] Bundles { get; }
+        private readonly ReadOnlyCollection<BundleEntry> m_Bundles;
+        public ReadOnlyCollection<BundleEntry> Bundles => m_Bundles;
 
         /// <summary>原生文件表（v4 起）；旧清单没有该字段时为空数组。</summary>
-        public RawFileEntry[] RawFiles { get; }
+        private readonly ReadOnlyCollection<RawFileEntry> m_RawFiles;
+        public ReadOnlyCollection<RawFileEntry> RawFiles => m_RawFiles;
 
         /// <summary>重建寻址键、包名与包标识三张索引；包标识默认等于包名。</summary>
         public void BuildIndices()
@@ -63,9 +67,9 @@ namespace NextAsset.Manifest
             m_BundlesByIdentifier.Clear();
             m_RawFilesByAddress.Clear();
 
-            for (int i = 0; i < Assets.Length; i++)
+            for (int i = 0; i < m_Assets.Count; i++)
             {
-                AssetEntry asset = Assets[i];
+                AssetEntry asset = m_Assets[i];
                 if (asset == null || string.IsNullOrEmpty(asset.Address))
                 {
                     continue;
@@ -74,9 +78,9 @@ namespace NextAsset.Manifest
                 m_AssetsByAddress[asset.Address.ToLowerInvariant()] = asset;
             }
 
-            for (int i = 0; i < Bundles.Length; i++)
+            for (int i = 0; i < m_Bundles.Count; i++)
             {
-                BundleEntry bundle = Bundles[i];
+                BundleEntry bundle = m_Bundles[i];
                 if (bundle == null || string.IsNullOrEmpty(bundle.BundleName))
                 {
                     continue;
@@ -86,9 +90,9 @@ namespace NextAsset.Manifest
                 m_BundlesByIdentifier[bundle.BundleName] = bundle;
             }
 
-            for (int i = 0; i < RawFiles.Length; i++)
+            for (int i = 0; i < m_RawFiles.Count; i++)
             {
-                RawFileEntry rawFile = RawFiles[i];
+                RawFileEntry rawFile = m_RawFiles[i];
                 if (rawFile == null || string.IsNullOrEmpty(rawFile.Address))
                 {
                     continue;

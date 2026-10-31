@@ -40,7 +40,7 @@ namespace NextAsset.Manifest.Tests
                 error);
 
             Assert.AreEqual(4, loaded.FormatVersion);
-            Assert.AreEqual(2, loaded.RawFiles.Length);
+            Assert.AreEqual(2, loaded.RawFiles.Count);
             Assert.AreEqual("hotfixdll", loaded.RawFiles[0].Address);
             Assert.AreEqual("hotfix.dll", loaded.RawFiles[0].FileName);
             Assert.AreEqual(4096L, loaded.RawFiles[0].FileSize);
@@ -70,7 +70,7 @@ namespace NextAsset.Manifest.Tests
                 new[] { new AssetEntry("ui/a", 0, "a.prefab", Array.Empty<int>()) },
                 new[] { new BundleEntry("bundle-a", "h", 12L, new[] { "ui/a" }, Array.Empty<string>()) });
 
-            Assert.AreEqual(0, legacy.RawFiles.Length);
+            Assert.AreEqual(0, legacy.RawFiles.Count);
             Assert.IsFalse(legacy.TryGetRawFile("hotfixdll", out _));
         }
 
