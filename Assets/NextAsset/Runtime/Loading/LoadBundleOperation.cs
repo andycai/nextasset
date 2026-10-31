@@ -23,6 +23,29 @@ namespace NextAsset.Loading
             Priority = priority;
         }
 
+        internal void Cancel()
+        {
+            if (IsDone) return;
+            if (m_FetchHandle != null)
+            {
+                object fetch = m_FetchHandle;
+                m_FetchHandle = null;
+                m_Cache.PayloadProvider.Abandon(fetch);
+            }
+
+            IEngineRequest request = m_BundleRequest;
+            m_BundleRequest = null;
+            if (request != null)
+            {
+                if (request.IsDone) m_Cache.Engine.UnloadBundle(request);
+                else if (request.NativeOperation != null)
+                    request.NativeOperation.completed += _ => m_Cache.Engine.UnloadBundle(request);
+            }
+
+            if (Status == EOperationStatus.NotStarted) Start();
+            FailLoader("资源包已销毁");
+        }
+
         protected override void OnStart()
         {
             if (m_Loader == null || m_Cache == null)

@@ -137,6 +137,12 @@ namespace NextAsset.AsyncOperation
                 m_Running[i].Operation.Step();
             }
 
+            RemoveCompleted();
+        }
+
+        internal void RemoveCompleted()
+        {
+            m_Pending.RemoveAll(item => item.Operation.IsDone);
             for (int i = m_Running.Count - 1; i >= 0; i--)
             {
                 if (!m_Running[i].Operation.IsDone)

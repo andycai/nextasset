@@ -20,6 +20,7 @@ namespace NextAsset.Loading
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
         private bool m_Destroyed;
+        private readonly List<LoadBundleOperation> m_Loads = new List<LoadBundleOperation>();
 
         public ResourcePackage(
             string packageName,
@@ -177,6 +178,11 @@ namespace NextAsset.Loading
         /// </summary>
         internal void RequestLoad(BundleLoader loader, int priority, Action<BundleLoader, string> onLoaded)
         {
+            if (m_Destroyed)
+            {
+                onLoaded?.Invoke(loader, "资源包已销毁");
+                return;
+            }
             if (loader == null)
             {
                 onLoaded?.Invoke(null, "包加载器为空");
@@ -197,8 +203,10 @@ namespace NextAsset.Loading
 
             loader.Waiting = new List<Action<BundleLoader, string>> { onLoaded };
             var operation = new LoadBundleOperation(Cache, loader, priority);
+            m_Loads.Add(operation);
             operation.AddCompletionCallback(_ =>
             {
+                m_Loads.Remove(operation);
                 List<Action<BundleLoader, string>> waiting = loader.Waiting;
                 loader.Waiting = null;
                 if (waiting == null)
@@ -480,6 +488,9 @@ namespace NextAsset.Loading
                     providers[i].ReleaseHandle(handles[h]);
                 }
             }
+
+            foreach (var operation in m_Loads.ToArray()) operation.Cancel();
+            Scheduler.RemoveCompleted();
 
             // 全部句柄已失效：这里必须无条件释放本机包体。依赖边会让「引用计数归零」看起来不成立，
             // 依赖方已随包一起销毁，靠 ForceUnloadUnused 会把依赖包永久留在内存里。

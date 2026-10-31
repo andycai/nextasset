@@ -56,6 +56,7 @@ namespace NextAsset.Loading
             var request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET)
             {
                 downloadHandler = new DownloadHandlerBuffer(),
+                timeout = 30,
             };
 
             // 平台包体不做区间请求：整包一次性取回，引擎随后接管内存。

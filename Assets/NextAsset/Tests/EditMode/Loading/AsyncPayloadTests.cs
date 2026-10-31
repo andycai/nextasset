@@ -29,6 +29,25 @@ namespace NextAsset.Loading.Tests
             }
         }
 
+        [Test]
+        public void Destroy_AbandonsPendingPayloadImmediatelyAndOnlyOnce()
+        {
+            var provider = new DeferredPayloadProvider(new byte[] { 1 }, int.MaxValue);
+            var engine = new RecordingEngine();
+            var package = new ResourcePackage("web", EPackageMode.Offline, Manifest(),
+                null, null, engine, LoadingSettings.Default, null, null, provider);
+            var handle = package.LoadAssetAsync("ui/a", null, 100);
+            Pump(package, 1);
+            package.Destroy();
+            package.Destroy();
+            Assert.AreEqual(1, provider.AbandonCount);
+            Assert.IsTrue(handle.IsFailed);
+            Assert.AreEqual(0, package.Scheduler.PendingCount);
+            Assert.AreEqual(0, package.Scheduler.RunningCount);
+            Pump(package, 3);
+            Assert.AreEqual(0, engine.BundleCreates);
+        }
+
         // 跨帧就绪：加载在字节到齐之前保持进行中，到齐后成功。
         [Test]
         public void SlowProvider_IsAwaitedAcrossFrames()
@@ -92,6 +111,7 @@ namespace NextAsset.Loading.Tests
         /// <summary>跨帧供给替身：前 N 次轮询返回 Pending，之后成功或失败。</summary>
         private sealed class DeferredPayloadProvider : IBundlePayloadProvider
         {
+            public int AbandonCount;
             private readonly byte[] m_Payload;
             private readonly int m_ReadyAfterPolls;
             private readonly string m_Error;
@@ -131,6 +151,7 @@ namespace NextAsset.Loading.Tests
 
             public void Abandon(object handle)
             {
+                AbandonCount++;
             }
 
             private sealed class Fetch
