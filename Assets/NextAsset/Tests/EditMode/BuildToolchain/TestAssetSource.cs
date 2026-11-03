@@ -96,7 +96,10 @@ namespace NextAsset.BuildToolchain.Tests
         /// <summary>写入口被调用次数；批式契约要求一次构建只调用一次。</summary>
         public int CallCount { get; private set; }
 
-        public IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
+        /// <summary>非空时作为引擎自报的包集合回传，用于覆盖「引擎多产出计划外包」的校验路径。</summary>
+        public IReadOnlyList<string> EngineBundleNamesOverride { get; set; }
+
+        public BundleWriteResult WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
         {
             CallCount++;
             if (ThrowOnWrite)
@@ -119,7 +122,7 @@ namespace NextAsset.BuildToolchain.Tests
                     bundle.BundleName, filePath, CRC32.Compute(bytes).ToString("x8"), bytes.LongLength));
             }
 
-            return artifacts;
+            return new BundleWriteResult(artifacts, EngineBundleNamesOverride);
         }
     }
 }

@@ -35,7 +35,7 @@ namespace NextAsset.Editor.Build
             m_ForceRebuild = forceRebuild;
         }
 
-        public IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
+        public BundleWriteResult WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
         {
             if (bundles == null)
             {
@@ -56,7 +56,7 @@ namespace NextAsset.Editor.Build
 
             if (bundles.Count == 0)
             {
-                return Array.Empty<BundleArtifact>();
+                return new BundleWriteResult(Array.Empty<BundleArtifact>(), Array.Empty<string>());
             }
 
             var builds = new AssetBundleBuild[bundles.Count];
@@ -104,7 +104,7 @@ namespace NextAsset.Editor.Build
                     bundleName, fileName, filePath, hash, FileHashUtility.ComputeCrc32(bytes), bytes.LongLength));
             }
 
-            return artifacts;
+            return new BundleWriteResult(artifacts, manifest.GetAllAssetBundles());
         }
 
         private static BuildAssetBundleOptions ToOptions(EBundleCompression compression, bool forceRebuild)

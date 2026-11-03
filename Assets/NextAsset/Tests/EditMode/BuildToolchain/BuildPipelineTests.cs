@@ -215,6 +215,31 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsTrue(File.Exists(sentinel), "收集失败时不得清空上一次构建输出");
         }
 
+        // 引擎会按自身规则补出计划外的包（例如内置着色器单包）：只比对产物会漏掉这一类，必须比对引擎自报集合。
+        [Test]
+        public void AssetBundlePipeline_RejectsEngineBundleOutsidePlan()
+        {
+            var source = new TestAssetSource().Add("Assets/A/a.png");
+            CollectorConfig config = NewConfig(Group("a", "Assets/A", EBundlePackStrategy.WholeFolder));
+            CollectResult collect = CollectorRunner.Run(config, Context(source));
+            Assert.IsTrue(collect.Success, collect.ErrorMessage);
+
+            var engineNames = new List<string>();
+            for (int i = 0; i < collect.Bundles.Count; i++)
+            {
+                engineNames.Add(collect.Bundles[i].BundleName);
+            }
+
+            engineNames.Add("builtin_shaders");
+            var writer = new StubBundleWriter { EngineBundleNamesOverride = engineNames };
+            var pipeline = new AssetBundleBuildPipeline(BuildPipelineCatalog.AssetBundleName, _ => writer);
+
+            BuildResult result = pipeline.Run(Parameters(config, source, NewTempDir()), null);
+
+            Assert.IsFalse(result.Success, "引擎多产出计划外的包时必须判失败");
+            StringAssert.Contains("builtin_shaders", result.ErrorMessage);
+        }
+
         // 报告：字段、包/资源条目与冗余条目可从 JSON 回读，资源工程路径只出现在报告里。
         [Test]
         public void BuildReport_RoundTrips()
@@ -691,10 +716,10 @@ namespace NextAsset.BuildToolchain.Tests
 
         private sealed class ShortBundleWriter : IBundlePayloadWriter
         {
-            public IReadOnlyList<BundleArtifact> WriteAll(
+            public BundleWriteResult WriteAll(
                 IReadOnlyList<CollectedBundle> bundles, string outputDirectory)
             {
-                return Array.Empty<BundleArtifact>();
+                return new BundleWriteResult(Array.Empty<BundleArtifact>());
             }
         }
     }

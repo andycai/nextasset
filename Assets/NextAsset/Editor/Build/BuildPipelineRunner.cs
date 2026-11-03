@@ -46,6 +46,25 @@ namespace NextAsset.Editor.Build
         public long Size { get; }
     }
 
+    /// <summary>
+    /// 一次整批写出的结论：产物列表，以及引擎自报的包集合（可空）。
+    /// 引擎会按自身规则补出计划外的包（例如内置着色器单包），只比对产物会漏掉这一类；
+    /// 写出实现能拿到引擎结论时必须报告，拿不到时传 null 表示「不报告」。
+    /// </summary>
+    public sealed class BundleWriteResult
+    {
+        public BundleWriteResult(IReadOnlyList<BundleArtifact> artifacts, IReadOnlyList<string> engineBundleNames = null)
+        {
+            Artifacts = artifacts;
+            EngineBundleNames = engineBundleNames;
+        }
+
+        public IReadOnlyList<BundleArtifact> Artifacts { get; }
+
+        /// <summary>引擎实际产出的包名；null 表示写出实现不报告，构建结果校验回落到产物集合。</summary>
+        public IReadOnlyList<string> EngineBundleNames { get; }
+    }
+
     /// <summary>构建结论：成功标志、错误描述与全部包体产物。</summary>
     public sealed class BuildOutput
     {
@@ -54,12 +73,17 @@ namespace NextAsset.Editor.Build
         public string ErrorMessage { get; set; } = string.Empty;
 
         public List<BundleArtifact> Bundles { get; } = new List<BundleArtifact>();
+
+        /// <summary>引擎自报的包名；写出实现不报告时为空，构建结果校验回落到产物集合。</summary>
+        public List<string> EngineBundleNames { get; } = new List<string>();
+
+        public bool HasEngineBundleNames => EngineBundleNames.Count > 0;
     }
 
-    /// <summary>包体写出抽象：一次调用写出整批包，真实构建用可脚本化构建管线，测试用确定性桩。</summary>
+    /// <summary>包体写出抽象：一次调用写出整批包；真实构建用引擎构建管线，测试用确定性桩。</summary>
     public interface IBundlePayloadWriter
     {
-        IReadOnlyList<BundleArtifact> WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory);
+        BundleWriteResult WriteAll(IReadOnlyList<CollectedBundle> bundles, string outputDirectory);
     }
 
     /// <summary>构建管线执行：按收集结果的包划分逐个写出包体，任一步失败即整体失败。</summary>
@@ -96,12 +120,19 @@ namespace NextAsset.Editor.Build
             {
                 BuildPaths.RequireManagedPath(outputDirectory);
                 foreach (var bundle in collect.Bundles) BuildPaths.ValidateSegment(bundle.BundleName);
-                IReadOnlyList<BundleArtifact> artifacts = writer.WriteAll(collect.Bundles, outputDirectory);
-                if (artifacts == null)
+                BundleWriteResult written = writer.WriteAll(collect.Bundles, outputDirectory);
+                if (written == null || written.Artifacts == null)
                 {
                     output.ErrorMessage = "包体写出未返回产物";
                     return output;
                 }
+
+                if (written.EngineBundleNames != null)
+                {
+                    output.EngineBundleNames.AddRange(written.EngineBundleNames);
+                }
+
+                IReadOnlyList<BundleArtifact> artifacts = written.Artifacts;
 
                 // 产物与包必须一一对应：名字对不上时清单里的哈希会指错包，必须在写清单前失败。
                 if (artifacts.Count != collect.Bundles.Count)

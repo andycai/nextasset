@@ -14,10 +14,36 @@ namespace NextAsset.Editor.Build
     /// 真机构建管线：收集 → 清理 → 整批打包（中间目录）→ 改名搬进交付目录 → 清单/版本/包哈希 → 冗余与预算报告 → 首包拷贝。
     /// 目录结构对齐 YooAsset：`&lt;包根&gt;/OutputCache` 放引擎中间产物，`&lt;包根&gt;/&lt;版本&gt;` 放交付产物。
     /// 任一阶段失败即短路，且失败时不再写后续产物；收集失败时保留上一次构建输出。
+    /// 引擎写出口由构造时注入：同一套阶段既能跑内置 AssetBundle 构建，也能跑可脚本化构建管线；测试可注入确定性桩。
     /// </summary>
     public sealed class AssetBundleBuildPipeline : IBuildPipeline
     {
-        public string Name => BuildPipelineCatalog.AssetBundleName;
+        private readonly string m_Name;
+        private readonly Func<BuildParameters, IBundlePayloadWriter> m_WriterFactory;
+
+        public AssetBundleBuildPipeline()
+            : this(BuildPipelineCatalog.AssetBundleName, CreateBuiltinAssetBundleWriter)
+        {
+        }
+
+        public AssetBundleBuildPipeline(string name, Func<BuildParameters, IBundlePayloadWriter> writerFactory)
+        {
+            m_Name = string.IsNullOrEmpty(name) ? BuildPipelineCatalog.AssetBundleName : name;
+            m_WriterFactory = writerFactory ?? CreateBuiltinAssetBundleWriter;
+        }
+
+        public string Name => m_Name;
+
+        /// <summary>默认写出口：Unity 内置 <c>BuildPipeline.BuildAssetBundles</c>。</summary>
+        private static IBundlePayloadWriter CreateBuiltinAssetBundleWriter(BuildParameters parameters)
+        {
+            return new AssetBundlePayloadWriter(
+                parameters.BuildTarget,
+                parameters.Compression,
+                parameters.FileNameStyle,
+                parameters.ClearBuildCache,
+                parameters.BundleEncryptor);
+        }
 
         public BuildResult Run(BuildParameters parameters, IBuildProgress progress)
         {
@@ -100,12 +126,7 @@ namespace NextAsset.Editor.Build
             BuildOutput build = new BuildPipelineRunner().Run(
                 collect,
                 pipelineDirectory,
-                new AssetBundlePayloadWriter(
-                    parameters.BuildTarget,
-                    parameters.Compression,
-                    parameters.FileNameStyle,
-                    parameters.ClearBuildCache,
-                    parameters.BundleEncryptor));
+                m_WriterFactory(parameters));
             watch.Stop();
             result.AddStage("打包", watch, build.Success ? build.Bundles.Count + " 个包体" : build.ErrorMessage);
             if (!build.Success)
@@ -274,9 +295,19 @@ namespace NextAsset.Editor.Build
             }
 
             var produced = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < build.Bundles.Count; i++)
+            if (build.HasEngineBundleNames)
             {
-                produced.Add(build.Bundles[i].BundleName);
+                for (int i = 0; i < build.EngineBundleNames.Count; i++)
+                {
+                    produced.Add(build.EngineBundleNames[i]);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < build.Bundles.Count; i++)
+                {
+                    produced.Add(build.Bundles[i].BundleName);
+                }
             }
 
             var unexpected = new List<string>();
