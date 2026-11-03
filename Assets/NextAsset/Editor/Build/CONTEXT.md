@@ -2,7 +2,7 @@
 
 ## 术语
 
-- **构建管线**：`IBuildPipeline` 的实现，输入 `BuildParameters`、输出 `BuildResult`；当前只有 `AssetBundleBuildPipeline` 与 `EditorSimulateBuildPipeline`，清单集中在 `BuildPipelineCatalog`，不做反射发现。
+- **构建管线**：`IBuildPipeline` 的实现，输入 `BuildParameters`、输出 `BuildResult`；当前有 `AssetBundle`（内置 `BuildPipeline.BuildAssetBundles`）、`ScriptableBundle`（可脚本化构建管线 `ContentPipeline`）与 `EditorSimulate` 三条，清单集中在 `BuildPipelineCatalog`，不做反射发现。两条真机管线共用 `AssetBundleBuildPipeline` 的阶段骨架，只在构造时注入不同写出口，因此清理、交付、清单、报告与首包拷贝行为完全一致。
 - **构建报告**：`BuildReport`，一次成功构建的 JSON 快照（`{包名}_{版本}.report`），供 Reporter 窗口与外部工具读取，不参与运行时行为。
 - **包根目录**：`Bundles/<平台>/<包名>`；其下 `OutputCache` 放引擎中间产物，`<版本>` 放交付产物。
 - **交付目录**：包根下的 `<版本>` 目录，包体、清单、可读 JSON、版本记录、包哈希与报告都在这里。
@@ -32,6 +32,8 @@
 - **包体先写中间目录再复制进交付目录**：引擎只能按包名落盘，交付文件名由命名样式派生。必须用复制而不是移动——把中间产物搬走会让下次构建退化成全量重建。
 - **加密必须先于取哈希**：清单记录的 `FileHash`/`FileCrc` 是磁盘上那份字节（可能是密文）的，否则下载校验必然失败。
 - **构建报告不随首包拷贝**：报告在管线之后由 `BuildRunner` 写出，管线内的拷贝阶段拿不到它；把它列进拷贝清单会直接抛「产物缺失」。
+- **构建结果校验读引擎自报集合**：写出实现回传引擎实际产出的包名（内置构建取 `AssetBundleManifest.GetAllAssetBundles()`，SBP 取 `IBundleBuildResults.BundleInfos`），校验比对的是它与计划包集合；只比对产物列表会漏掉「引擎多补出计划外包」这一类。
+- **两条真机管线共用收尾逻辑**：包体加密、MD5/CRC32 与交付命名都在 `BundleArtifactFinalizer` 里，新增写出口必须复用它，否则两条管线的清单口径会分叉。
 - **Unity 会额外写出构建清单与逐包的 manifest 文本文件**：`AssetBundlePayloadWriter` 在整批构建后清理它们；清理逻辑按包名排除，包名与输出目录同名时不会误删真实包体。
 - **模拟构建不产出报告也不写包体**：它的结论路径是 `Library/NextAsset/SimulateManifest` 下的缓存文件。
 - **清单格式 v2 可读 v1**：v2 增加命名样式与包条目 CRC32 字段；读取 v1 时按 `BundleName` 与 0 补齐，旧产物不必重建即可读取。

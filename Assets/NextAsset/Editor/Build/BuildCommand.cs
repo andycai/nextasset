@@ -14,7 +14,7 @@ namespace NextAsset.Editor.Build
     /// 可选命令行覆盖（缺省时使用工程内构建设置资产）：
     /// -nextAssetConfig &lt;CollectorConfig 资产路径&gt;
     /// -nextAssetOutput &lt;输出目录&gt;
-    /// -nextAssetPipeline &lt;AssetBundle|EditorSimulate&gt;
+    /// -nextAssetPipeline &lt;AssetBundle|ScriptableBundle|EditorSimulate&gt;
     /// -nextAssetNameStyle &lt;BundleName|HashName|BundleName_HashName&gt;
     /// -nextAssetPackage &lt;包名|all&gt;（all 表示依次构建收集配置里的每个包）
     /// -nextAssetCopy &lt;None|ClearAndCopyAll|ClearAndCopyByTags|OnlyCopyAll|OnlyCopyByTags&gt;

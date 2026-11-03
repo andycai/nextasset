@@ -9,9 +9,10 @@ using UnityEngine;
 namespace NextAsset.Editor.Build
 {
     /// <summary>
-    /// 基于可脚本化构建管线的包体写出：一次构建调用写出整批包。
+    /// 基于 Unity 内置 <c>BuildPipeline.BuildAssetBundles</c> 的包体写出：一次构建调用写出整批包。
     /// 引擎只能按包里声明的名字落盘，所以先写进中间目录，再由构建管线按命名样式改名搬进交付目录。
     /// 逐包调用会为每个包重建一次构建管线，既慢又会丢掉跨包依赖信息，因此按整批写出。
+    /// 可脚本化构建管线的同类实现见 <see cref="ScriptableBundlePayloadWriter"/>。
     /// </summary>
     public sealed class AssetBundlePayloadWriter : IBundlePayloadWriter
     {

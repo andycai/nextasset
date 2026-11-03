@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace NextAsset.Editor.Build
 {
-    /// <summary>包体压缩方式；映射到可脚本化构建管线的选项。</summary>
+    /// <summary>包体压缩方式；两条真机管线各自映射到对应引擎选项，语义一致。</summary>
     public enum EBundleCompression
     {
         LZ4 = 0,
