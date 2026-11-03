@@ -57,9 +57,9 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.pipeline": {
-      "version": "file:com.unity.pipeline",
+      "version": "file:../../unipackages/com.unity.pipeline",
       "depth": 0,
-      "source": "embedded",
+      "source": "local",
       "dependencies": {
         "com.unity.test-framework": "1.1.33",
         "com.unity.modules.jsonserialize": "1.0.0",
