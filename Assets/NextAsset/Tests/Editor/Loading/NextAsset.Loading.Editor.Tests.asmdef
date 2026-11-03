@@ -1,12 +1,14 @@
 {
-    "name": "NextAsset.Download.PlayMode.Tests",
-    "rootNamespace": "NextAsset.Download.Smoke",
+    "name": "NextAsset.Loading.Editor.Tests",
+    "rootNamespace": "NextAsset.Loading.Tests",
     "references": [
         "NextAsset.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
-    "includePlatforms": [],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": true,

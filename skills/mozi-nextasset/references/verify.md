@@ -53,7 +53,7 @@ python3 Tools/ci/check_line_budget.py          # Runtime 超限非零退出，Ed
 
 | 现象 | 判定 | 做法 |
 |---|---|---|
-| `dotnet build` 报 0 error | 新增的 `.cs` 还没被 Unity 写进 `NextAsset.*.csproj`，等于没编译 | 先跑一次 Unity 批处理重新生成 csproj，或 `grep -c <文件名> NextAsset.Loading.Tests.csproj` 非 0 |
+| `dotnet build` 报 0 error | 新增的 `.cs` 还没被 Unity 写进 `NextAsset.*.csproj`，等于没编译 | 先跑一次 Unity 批处理重新生成 csproj，或 `grep -c <文件名> NextAsset.Loading.Editor.Tests.csproj` 非 0 |
 | LSP 报整包 `CS0246`/`CS0103`，指向 `Packages/` 里的新包 | Unity 生成的 csproj 不含后加入的包 | `grep -c com.unity.pipeline NextAsset.Editor.csproj` 为 0 即属此类误报；以批处理日志为准 |
 | LSP 报 `CS0101 already contains a definition` 或同一 `using` 既「命名空间不存在」又「多余」 | 增删 C# 文件后的幽灵错误，文件已不在磁盘 | 判据改为 `dotnet build <对应>.csproj` 的 error 数与 `unity command script recompile_status`；不要为消除它改代码 |
 | 测试跑满几十分钟不结束 | 测试期间改了工作树，Unity 重导入把整轮挂死 | 每轮跑完再改；挂死 `pkill -f "Unity.app/Contents/MacOS/Unity -batchmode"` 并删 `Temp/UnityLockfile` |

@@ -1,5 +1,5 @@
 {
-    "name": "NextAsset.BuildToolchain.Tests",
+    "name": "NextAsset.BuildToolchain.Editor.Tests",
     "rootNamespace": "NextAsset.BuildToolchain.Tests",
     "references": [
         "NextAsset.Runtime",

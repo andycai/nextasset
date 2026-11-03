@@ -1,9 +1,10 @@
 {
-    "name": "Teris3D.PlayMode.Tests",
-    "rootNamespace": "Teris3D.Tests",
+    "name": "NextAsset.Download.Tests",
+    "rootNamespace": "NextAsset.Download.Smoke",
     "references": [
-        "Teris3D.Runtime",
-        "UnityEngine.TestRunner"
+        "NextAsset.Runtime",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

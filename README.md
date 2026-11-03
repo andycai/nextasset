@@ -32,8 +32,9 @@ Assets/NextAsset/
 │   ├── UI/             # Builder / Reporter 窗口
 │   └── CollectorWindow.cs  # 收集配置窗口
 └── Tests/
-    ├── EditMode/       # Foundation / Manifest / Loading / Download / FileAccess / Platforms / BuildToolchain
-    └── PlayMode/       # Download / Loading
+    ├── Editor/         # Foundation / Manifest / Loading / Download / FileAccess / Platforms / BuildToolchain
+    ├── Runtime/        # Download / Loading
+    └── Fixtures/       # 用例共享的资产夹具
 ```
 
 ## 环境要求

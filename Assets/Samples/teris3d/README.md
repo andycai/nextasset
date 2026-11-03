@@ -30,12 +30,12 @@ UnityEngine 的纯 C#，`Scripts/View/Teris3DGame.cs` 只负责输入映射、�
 
 ## 测试
 
-- `Tests/EditMode`：规则层，28 条用例，覆盖形状、棋盘、消行计分、暂停与结束。
-- `Tests/PlayMode`：场景级，5 条用例，覆盖自启动、渲染与棋盘一致、重力、暂停提示与重开。
+- `Tests/Editor`：规则层，28 条用例，覆盖形状、棋盘、消行计分、暂停与结束。
+- `Tests/Runtime`：场景级，5 条用例，覆盖自启动、渲染与棋盘一致、重力、暂停提示与重开。
 
 ```bash
-unity command test run --mode editor   --filter_type assembly --filter Teris3D.EditMode.Tests
-unity command test run --mode playmode --filter_type assembly --filter Teris3D.PlayMode.Tests --async_tests true
+unity command test run --mode editor   --filter_type assembly --filter Teris3D.Editor.Tests
+unity command test run --mode playmode --filter_type assembly --filter Teris3D.Tests --async_tests true
 ```
 
 ## 重新生成资产

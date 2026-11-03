@@ -4318,16 +4318,16 @@ UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity
 
 | 程序集 | 覆盖 |
 |---|---|
-| `NextAsset.Foundation.Tests` | 缓冲读写、CRC32、优先级调度、异步操作 |
-| `NextAsset.Manifest.Tests` | 清单往返、完整性、解密、命名 |
-| `NextAsset.Loading.Tests` | 句柄、引用计数、优先级透传 |
-| `NextAsset.Download.Tests` | 任务状态、重试、调度、统计 |
-| `NextAsset.FileAccess.Tests` | 七方法契约、路径边界、解密 |
-| `NextAsset.Platforms.Tests` | 桥接选择与回落 |
-| `NextAsset.BuildToolchain.Tests` | 收集、分包、构建管线、报告 |
-| `NextAsset.Download.PlayMode.Tests` | 真实时间下的下载冒烟 |
-| `NextAsset.Loading.PlayMode.Tests` | 加载冒烟 |
-| `SpaceShooter.PlayMode.Tests` | 样例端到端 |
+| `NextAsset.Foundation.Editor.Tests` | 缓冲读写、CRC32、优先级调度、异步操作 |
+| `NextAsset.Manifest.Editor.Tests` | 清单往返、完整性、解密、命名 |
+| `NextAsset.Loading.Editor.Tests` | 句柄、引用计数、优先级透传 |
+| `NextAsset.Download.Editor.Tests` | 任务状态、重试、调度、统计 |
+| `NextAsset.FileAccess.Editor.Tests` | 七方法契约、路径边界、解密 |
+| `NextAsset.Platforms.Editor.Tests` | 桥接选择与回落 |
+| `NextAsset.BuildToolchain.Editor.Tests` | 收集、分包、构建管线、报告 |
+| `NextAsset.Download.Tests` | 真实时间下的下载冒烟 |
+| `NextAsset.Loading.Tests` | 加载冒烟 |
+| `SpaceShooter.Tests` | 样例端到端 |
 
 ### 14.4 样例
 

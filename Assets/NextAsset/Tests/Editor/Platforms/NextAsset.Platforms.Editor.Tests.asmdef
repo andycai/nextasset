@@ -1,6 +1,6 @@
 {
-    "name": "NextAsset.FileAccess.Tests",
-    "rootNamespace": "NextAsset.FileAccess.Tests",
+    "name": "NextAsset.Platforms.Editor.Tests",
+    "rootNamespace": "NextAsset.Platforms.Tests",
     "references": [
         "NextAsset.Runtime",
         "UnityEngine.TestRunner",

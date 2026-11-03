@@ -1,8 +1,8 @@
 {
-    "name": "NextAsset.Loading.PlayMode.Tests",
-    "rootNamespace": "NextAsset.Loading.PlayMode.Tests",
+    "name": "Teris3D.Tests",
+    "rootNamespace": "Teris3D.Tests",
     "references": [
-        "NextAsset.Runtime",
+        "Teris3D.Runtime",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],

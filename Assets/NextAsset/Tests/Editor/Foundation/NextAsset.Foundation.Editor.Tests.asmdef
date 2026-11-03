@@ -1,16 +1,14 @@
 {
-    "name": "SpaceShooter.PlayMode.Tests",
-    "rootNamespace": "SpaceShooter.Tests",
+    "name": "NextAsset.Foundation.Editor.Tests",
+    "rootNamespace": "NextAsset.Foundation.Tests",
     "references": [
-        "SpaceShooter.Runtime",
         "NextAsset.Runtime",
-        "NextAsset.Editor",
         "UnityEngine.TestRunner",
-        "UniFramework.Event",
-        "UniFramework.Machine",
-        "UniFramework.Utility"
+        "UnityEditor.TestRunner"
     ],
-    "includePlatforms": [],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": true,
