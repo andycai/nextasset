@@ -59,15 +59,10 @@ namespace NextAsset.Editor.Build
                 return new BundleWriteResult(Array.Empty<BundleArtifact>(), Array.Empty<string>());
             }
 
-            var builds = new AssetBundleBuild[bundles.Count];
-            for (int i = 0; i < bundles.Count; i++)
+            var builds = BundleArtifactFinalizer.ToAssetBundleBuilds(bundles);
+            if (builds.Length == 0)
             {
-                CollectedBundle bundle = bundles[i];
-                builds[i] = new AssetBundleBuild
-                {
-                    assetBundleName = bundle.BundleName,
-                    assetNames = bundle.AssetPaths.ToArray(),
-                };
+                return new BundleWriteResult(Array.Empty<BundleArtifact>(), Array.Empty<string>());
             }
 
             // 关掉强制重建时引擎复用中间目录里的缓存，未变资源不再重新打包（增量构建）。
@@ -80,30 +75,8 @@ namespace NextAsset.Editor.Build
 
             RemoveEditorOnlyManifests(outputDirectory, bundles);
 
-            var artifacts = new List<BundleArtifact>(bundles.Count);
-            for (int i = 0; i < bundles.Count; i++)
-            {
-                string bundleName = bundles[i].BundleName;
-                string filePath = Path.Combine(outputDirectory, bundleName);
-                if (!File.Exists(filePath))
-                {
-                    throw new InvalidOperationException("构建管线未产出包体: " + bundleName);
-                }
-
-                // 加密先于取哈希：清单记录的必须是磁盘上密文的哈希与 CRC，否则下载校验必然失败。
-                byte[] bytes = File.ReadAllBytes(filePath);
-                if (m_Encryptor != null)
-                {
-                    bytes = m_Encryptor.Encrypt(bytes);
-                    File.WriteAllBytes(filePath, bytes);
-                }
-
-                string hash = FileHashUtility.ComputeContentHash(bytes);
-                string fileName = BundleFileNaming.GetFileName(m_FileNameStyle, bundleName, hash);
-                artifacts.Add(new BundleArtifact(
-                    bundleName, fileName, filePath, hash, FileHashUtility.ComputeCrc32(bytes), bytes.LongLength));
-            }
-
+            List<BundleArtifact> artifacts = BundleArtifactFinalizer.Finalize(
+                bundles, outputDirectory, m_FileNameStyle, m_Encryptor);
             return new BundleWriteResult(artifacts, manifest.GetAllAssetBundles());
         }
 

@@ -215,6 +215,19 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsTrue(File.Exists(sentinel), "收集失败时不得清空上一次构建输出");
         }
 
+        // 真机管线有两条：内置 AssetBundle 与可脚本化构建管线，二者都必须能按名字创建。
+        [Test]
+        public void BuildPipelineCatalog_CreatesBothRuntimePipelines()
+        {
+            foreach (string name in new[] { BuildPipelineCatalog.AssetBundleName, BuildPipelineCatalog.ScriptableBundleName })
+            {
+                CollectionAssert.Contains(BuildPipelineCatalog.Names, name);
+                IBuildPipeline pipeline = BuildPipelineCatalog.Create(name);
+                Assert.IsNotNull(pipeline, "管线清单里有名字但创建失败: " + name);
+                Assert.AreEqual(name, pipeline.Name);
+            }
+        }
+
         // 引擎会按自身规则补出计划外的包（例如内置着色器单包）：只比对产物会漏掉这一类，必须比对引擎自报集合。
         [Test]
         public void AssetBundlePipeline_RejectsEngineBundleOutsidePlan()

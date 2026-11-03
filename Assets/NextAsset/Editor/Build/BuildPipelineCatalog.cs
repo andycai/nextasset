@@ -8,10 +8,11 @@ namespace NextAsset.Editor.Build
     public static class BuildPipelineCatalog
     {
         public const string AssetBundleName = "AssetBundle";
+        public const string ScriptableBundleName = "ScriptableBundle";
         public const string EditorSimulateName = "EditorSimulate";
         public const string DefaultName = AssetBundleName;
 
-        private static readonly string[] s_Names = { AssetBundleName, EditorSimulateName };
+        private static readonly string[] s_Names = { AssetBundleName, ScriptableBundleName, EditorSimulateName };
 
         public static IReadOnlyList<string> Names => s_Names;
 
@@ -22,11 +23,24 @@ namespace NextAsset.Editor.Build
             {
                 case AssetBundleName:
                     return new AssetBundleBuildPipeline();
+                case ScriptableBundleName:
+                    return new AssetBundleBuildPipeline(ScriptableBundleName, CreateScriptableBundleWriter);
                 case EditorSimulateName:
                     return new EditorSimulateBuildPipeline();
                 default:
                     return null;
             }
+        }
+
+        /// <summary>可脚本化构建管线的写出口：同一套阶段，换引擎实现。</summary>
+        private static IBundlePayloadWriter CreateScriptableBundleWriter(BuildParameters parameters)
+        {
+            return new ScriptableBundlePayloadWriter(
+                parameters.BuildTarget,
+                parameters.Compression,
+                parameters.FileNameStyle,
+                parameters.ClearBuildCache,
+                parameters.BundleEncryptor);
         }
     }
 }

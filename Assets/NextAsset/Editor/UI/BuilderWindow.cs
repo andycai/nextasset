@@ -474,6 +474,8 @@ namespace NextAsset.Editor
                     return "编辑器模拟：只生成模拟清单与时间戳缓存，不产生包体，用于编辑器内直接加载工程资源。";
                 case BuildPipelineCatalog.AssetBundleName:
                     return "真机构建：整批写出 AssetBundle、清单、版本记录、哈希与报告，可拷贝到内置目录供离线模式读取。";
+                case BuildPipelineCatalog.ScriptableBundleName:
+                    return "真机构建（可脚本化构建管线）：产物与 AssetBundle 一致，额外启用内容寻址缓存与逐任务可插拔，适合大工程缩短构建时间。";
                 default:
                     return string.Empty;
             }

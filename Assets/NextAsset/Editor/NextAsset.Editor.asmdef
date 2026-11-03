@@ -2,7 +2,9 @@
     "name": "NextAsset.Editor",
     "rootNamespace": "NextAsset.Editor",
     "references": [
-        "NextAsset.Runtime"
+        "NextAsset.Runtime",
+        "Unity.ScriptableBuildPipeline",
+        "Unity.ScriptableBuildPipeline.Editor"
     ],
     "includePlatforms": [
         "Editor"
