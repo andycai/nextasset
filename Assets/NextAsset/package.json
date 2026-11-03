@@ -1,0 +1,31 @@
+{
+    "name": "com.andycai.nextasset",
+    "displayName": "NextAsset",
+    "version": "0.2.1",
+    "unity": "2022.3",
+    "description": "面向 Unity 的资源管理系统，覆盖收集、打包、清单、下载、加载完整链路，支持微信 / 抖音小游戏与 WebGL 平台。",
+    "keywords": [
+        "asset",
+        "assetbundle",
+        "resource",
+        "patch",
+        "minigame",
+        "webgl"
+    ],
+    "author": {
+        "name": "andycai",
+        "url": "https://github.com/andycai"
+    },
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/andycai/nextasset.git"
+    },
+    "relatedPackages": {},
+    "dependencies": {
+        "com.unity.modules.assetbundle": "1.0.0",
+        "com.unity.modules.jsonserialize": "1.0.0",
+        "com.unity.modules.unitywebrequest": "1.0.0",
+        "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
+        "com.unity.test-framework": "1.1.33"
+    }
+}
