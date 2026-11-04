@@ -156,7 +156,8 @@ namespace NextAsset.Loading
             out ResourcePackage package,
             out string error,
             IBundleDecryptor bundleDecryptor = null,
-            IBundlePayloadProvider payloadProvider = null)
+            IBundlePayloadProvider payloadProvider = null,
+            string remoteBaseUrl = null)
         {
             package = null;
             error = string.Empty;
@@ -174,7 +175,7 @@ namespace NextAsset.Loading
             }
 
             package = new ResourcePackage(
-                packageName, mode, manifest, readOnly, writable, engine, settings, null, bundleDecryptor, payloadProvider);
+                packageName, mode, manifest, readOnly, writable, engine, settings, null, bundleDecryptor, payloadProvider, remoteBaseUrl);
             s_Packages[packageName] = package;
             return true;
         }
@@ -189,10 +190,11 @@ namespace NextAsset.Loading
             IAssetEngine engine,
             LoadingSettings settings,
             IBundleDecryptor bundleDecryptor = null,
-            IBundlePayloadProvider payloadProvider = null)
+            IBundlePayloadProvider payloadProvider = null,
+            string remoteBaseUrl = null)
         {
             TryCreatePackage(packageName, mode, manifest, readOnly, writable, engine, settings,
-                out ResourcePackage package, out _, bundleDecryptor, payloadProvider);
+                out ResourcePackage package, out _, bundleDecryptor, payloadProvider, remoteBaseUrl);
             return package;
         }
 

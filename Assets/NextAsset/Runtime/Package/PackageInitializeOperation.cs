@@ -18,11 +18,16 @@ namespace NextAsset.Loading
         private readonly IBundleDecryptor m_BundleDecryptor;
         private readonly IBundlePayloadProvider m_PayloadProvider;
         private readonly LoadingSettings m_Settings;
+        private readonly string m_RemoteBaseUrl;
 
         /// <param name="decryptor">清单解密器：只作用于清单字节。</param>
         /// <param name="bundleDecryptor">
         /// 包体解密器：作用于每一个包体。构建期挂了加密器就必须在这里配同一套解密，
         /// 否则包体无法被引擎识别，表现为「包创建失败」。
+        /// </param>
+        /// <param name="remoteBaseUrl">
+        /// 远端基础地址：仅联机模式有意义，落地到包实例上，供 <code>CreateDownloaderFromTags</code> 派生包体地址。
+        /// 不给时包仍能加载已在本地的包体，但建不出下载器。
         /// </param>
         public PackageInitializeOperation(
             string packageName,
@@ -32,7 +37,8 @@ namespace NextAsset.Loading
             IManifestDecryptor decryptor,
             LoadingSettings settings = null,
             IBundleDecryptor bundleDecryptor = null,
-            IBundlePayloadProvider payloadProvider = null)
+            IBundlePayloadProvider payloadProvider = null,
+            string remoteBaseUrl = null)
         {
             m_PackageName = packageName ?? string.Empty;
             m_Mode = mode;
@@ -42,6 +48,7 @@ namespace NextAsset.Loading
             m_BundleDecryptor = bundleDecryptor;
             m_PayloadProvider = payloadProvider;
             m_Settings = settings ?? LoadingSettings.Default;
+            m_RemoteBaseUrl = remoteBaseUrl;
         }
 
         public ResourcePackage Package { get; private set; }
@@ -85,7 +92,7 @@ namespace NextAsset.Loading
 
             Package = NextAssetSystem.CreatePackage(
                 m_PackageName, m_Mode, manifest, set.ReadOnly, set.Writable, null, m_Settings,
-                m_BundleDecryptor, payloadProvider);
+                m_BundleDecryptor, payloadProvider, m_RemoteBaseUrl);
             SetSucceeded();
         }
     }

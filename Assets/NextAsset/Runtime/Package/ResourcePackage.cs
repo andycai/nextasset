@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NextAsset.AsyncOperation;
+using NextAsset.Download;
 using NextAsset.FileAccess;
 using NextAsset.Manifest;
 using UnityEngine.SceneManagement;
@@ -32,10 +33,14 @@ namespace NextAsset.Loading
             LoadingSettings settings,
             Func<double> timeProvider = null,
             IBundleDecryptor bundleDecryptor = null,
-            IBundlePayloadProvider payloadProvider = null)
+            IBundlePayloadProvider payloadProvider = null,
+            string remoteBaseUrl = null)
         {
             PackageName = packageName ?? string.Empty;
             Mode = mode;
+            // 远端地址在初始化那一刻固定下来：包不解析版本链，但下载与清单请求都要从它派生地址，
+            // 而调用方不该被要求把它再存一份——那是使用方最容易漏、且漏了要到第一次下载才暴露的东西。
+            RemoteService = string.IsNullOrEmpty(remoteBaseUrl) ? null : new RemoteService(remoteBaseUrl, PackageName);
             Manifest = manifest;
             m_Settings = settings ?? LoadingSettings.Default;
             m_Engine = engine ?? CreateDefaultEngine(mode);
@@ -57,6 +62,12 @@ namespace NextAsset.Loading
         public EPackageMode Mode { get; }
 
         public PackageManifest Manifest { get; }
+
+        /// <summary>远端服务；只有初始化时给出远端地址的包上非空，其余（离线、编辑器模拟）为 null。</summary>
+        public RemoteService RemoteService { get; }
+
+        /// <summary>远端基础地址；未提供时为空字符串。下载器由它派生包体地址。</summary>
+        public string RemoteBaseUrl => RemoteService == null ? string.Empty : RemoteService.BaseUrl;
 
         public BundleCache Cache { get; }
 
@@ -279,6 +290,71 @@ namespace NextAsset.Loading
             var operation = new EnsureBundleOperation(this, address, priority);
             NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "ensure:" + PackageName + ":" + address);
             return operation;
+        }
+
+        /// <summary>
+        /// 按标签创建下载器：把「远端地址、可写来源、下载后端、并发与重试」四类参数收敛成两个数字。
+        /// <para>
+        /// 只有联机模式的包能建下载器：离线与编辑器模拟没有可写沙箱也没有远端地址，
+        /// 在它们身上返回一个空下载器只会把「本模式不下包」变成调用方的隐式知识。
+        /// </para>
+        /// </summary>
+        /// <param name="tags">标签筛选；null 或空数组表示全部包体，与 <see cref="DownloaderOperation.FromTags"/> 一致。</param>
+        /// <param name="totalConcurrency">总并发；需 ≥1。大于等于 3 时留 2 个 VIP 槽位，否则不留。</param>
+        /// <param name="maxRetries">单个包体的最大重试次数。</param>
+        /// <param name="backend">下载后端；null 时用标准网络请求实现。</param>
+        /// <param name="skipUpToDate">为真时跳过本地已存在且大小一致的包体（首包已内置的条目不会被重下）。</param>
+        /// <param name="timeProvider">时间源；测龄/退避用例注入确定性时钟。</param>
+        public DownloaderOperation CreateDownloaderFromTags(
+            string[] tags = null,
+            int totalConcurrency = 8,
+            int maxRetries = 3,
+            IDownloadBackend backend = null,
+            bool skipUpToDate = true,
+            Func<double> timeProvider = null)
+        {
+            if (Mode != EPackageMode.Online)
+            {
+                throw new InvalidOperationException(
+                    "只有联机（Online）模式的包能创建下载器，当前模式是 " + Mode
+                    + "。离线与编辑器模拟的包没有远端地址与可写沙箱。");
+            }
+
+            if (RemoteService == null)
+            {
+                throw new InvalidOperationException(
+                    "包 '" + PackageName + "' 没有远端地址，无法创建下载器。"
+                    + "初始化时把远端地址交给 PackageBootstrapOperation.RemoteBaseUrl 或 CreatePackage 的 remoteBaseUrl 参数。");
+            }
+
+            if (totalConcurrency < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(totalConcurrency), totalConcurrency, "总并发必须为正数。");
+            }
+
+            IFileAccess writable = Cache.Writable;
+            if (writable == null)
+            {
+                throw new InvalidOperationException("包 '" + PackageName + "' 没有可写来源，无法下载包体。");
+            }
+
+            // VIP 预留不得吃掉全部槽位：1 到 2 个并发时不留预留，否则 DownloadSettings 会拒绝构造。
+            int vipReservedSlots = totalConcurrency >= 3 ? 2 : 0;
+            var settings = new DownloadSettings(
+                totalConcurrency: totalConcurrency,
+                vipReservedSlots: vipReservedSlots,
+                maxRetries: maxRetries);
+
+            // 只构造任务集合，不开始传输：由调用方 Begin/Submit 决定节拍，与 YooAsset 的下载器同形状。
+            return DownloaderOperation.FromTags(
+                Manifest,
+                tags ?? Array.Empty<string>(),
+                RemoteService,
+                settings,
+                backend ?? new UnityWebDownloadBackend(),
+                writable,
+                timeProvider,
+                skipUpToDate);
         }
 
         /// <summary>
