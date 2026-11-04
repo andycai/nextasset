@@ -46,24 +46,20 @@ Assets/NextAsset/
 ## 快速开始
 
 1. 用 Unity Hub 打开本仓库（首次打开会生成 `Library/`，耗时较长）。
-2. 运行时通过 `NextAssetSystem.CreatePackage` 创建包，宿主每帧调用 `NextAssetSystem.Tick` 推进各包的加载准入、请求消费与延迟卸载。
+2. 运行时用 `PackageBootstrapOperation` 一站式初始化（联机走「版本 → 包哈希 → 清单 → 建包」，离线读内置清单，编辑器模拟用调用方给的清单字节），拿到 `ResourcePackage`。
+   加载推进是自动的：框架自带每帧驱动，宿主**不需要**调 `NextAssetSystem.Tick`；要自己控节拍时调一次 `ManualTick()` 接管。
 3. 所有加载入口接受寻址键、目标类型与优先级，返回句柄（`AssetHandle` / `SceneHandle` / `SubAssetsHandle` / `AllAssetsHandle`）；用完释放句柄。
 
-### 示例：挂载驱动并加载一个资源
+### 示例：初始化并加载一个资源
 
-把驱动入口挂到场景中常驻的 MonoBehaviour 上，每帧推进：
+不需要挂驱动器：自动驱动已经每帧推进各包。宿主只负责建包、取句柄与收尾。
 
 ```csharp
 using NextAsset.Loading;
 using UnityEngine;
 
-public sealed class NextAssetDriver : MonoBehaviour
+public sealed class NextAssetLifecycle : MonoBehaviour
 {
-    private void Update()
-    {
-        NextAssetSystem.Tick();
-    }
-
     private void OnDestroy()
     {
         NextAssetSystem.DestroyAll();
@@ -95,7 +91,7 @@ public static class GameBootstrap
         ResourcePackage core = init.Package;
         AssetHandle handle = core.LoadAssetAsync("ui/button", null, NextAssetSettings.NormalPriority);
 
-        // 句柄不是 AsyncOperationBase：用 IsDone 轮询，宿主每帧调用 NextAssetSystem.Tick()。
+        // 句柄不是 AsyncOperationBase：用 IsDone 轮询（推进由自动驱动负责，不需要宿主调 Tick）。
         while (!handle.IsDone)
         {
             await Task.Yield();
@@ -221,5 +217,5 @@ PlayMode 同理，`-testPlatform PlayMode`。注意：`-runTests` 时不加 `-qu
 ## 设计约定
 
 - 包实例不共享静态状态，包间互不干扰；全局仅 `NextAssetSystem` 作为注册表与驱动入口。
-- 加载调度由宿主驱动（`Tick`），框架不自建线程或协程心跳。
+- 加载调度自带每帧驱动（编辑器挂 `EditorApplication.update`、运行态建隐藏常驻对象）；要自己控节拍用 `ManualTick()` 接管，两条路互斥（`Tick()` 在自动驱动生效时重复调用会给一次警告）。
 - 平台差异收敛在 `Platforms/` 与 `FileAccess/`，其余模块不含条件编译分支。

@@ -25,6 +25,7 @@ namespace NextAsset.Loading
         private static bool s_AutoDriveActive;
         private static bool s_ManualMode;
         private static bool s_EditorTickRegistered;
+        private static bool s_TickWarned;
         private static NextAssetSystemDriver s_Driver;
 
         public static int PackageCount => s_Packages.Count;
@@ -85,6 +86,7 @@ namespace NextAsset.Loading
         {
             TeardownAutoDrive();
             s_ManualMode = false;
+            s_TickWarned = false;
         }
 
 #if UNITY_EDITOR
@@ -105,7 +107,7 @@ namespace NextAsset.Loading
 
         private static void EditorTick()
         {
-            if (!Application.isPlaying) Tick();
+            if (!Application.isPlaying) DriverTick();
         }
 
         private static void TeardownAutoDrive()
@@ -217,7 +219,29 @@ namespace NextAsset.Loading
             foreach (var package in packages) package.Destroy();
         }
 
+        /// <summary>
+        /// 推进全部包与全局操作队列。
+        /// <para>
+        /// 默认不需要调用：自动驱动在编辑器编辑态挂 <c>EditorApplication.update</c>、运行态创建隐藏常驻对象，
+        /// 已经每帧调它。宿主自己再调一次就是同帧推进两次（准入翻倍、延迟卸载提前），
+        /// 所以这里只警告一次而不是静默生效。要接管节拍请调 <see cref="ManualTick"/>，它会拆掉自动驱动。
+        /// </para>
+        /// </summary>
         public static void Tick()
+        {
+            if (s_AutoDriveActive && !s_TickWarned)
+            {
+                s_TickWarned = true;
+                UnityEngine.Debug.LogWarning(
+                    "[NextAsset] 自动驱动已生效，宿主又调了 Tick()：同一帧会推进两次。"
+                    + "要自己控节拍请改用 ManualTick()（它会拆掉自动驱动）。");
+            }
+
+            TickCore();
+        }
+
+        /// <summary>自动驱动与手动驱动共用的推进实现；两条路都不该再走一次警告判定。</summary>
+        private static void TickCore()
         {
             CopyPackagesToBuffer();
             for (int i = 0; i < s_TickBuffer.Count; i++)
@@ -227,6 +251,12 @@ namespace NextAsset.Loading
 
             s_TickBuffer.Clear();
             AsyncOperationSystem.TickScheduler();
+        }
+
+        /// <summary>自动驱动自己的推进入口：绕过「宿主重复 Tick」的警告，因为这一条不算重复。</summary>
+        internal static void DriverTick()
+        {
+            TickCore();
         }
 
         /// <summary>
@@ -248,7 +278,7 @@ namespace NextAsset.Loading
     {
         private void Update()
         {
-            NextAssetSystem.Tick();
+            NextAssetSystem.DriverTick();
         }
     }
 }

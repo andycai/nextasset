@@ -51,7 +51,8 @@ NextAsset 把资源从工程资产变成可发布、可更新、可加载的运�
 - 资源生命周期之外的业务状态管理。
 - 网络协议、鉴权、CDN 规则。
 - 具体加密算法。只提供 `IBundleEncryptor` / `IBundleDecryptor` / `IManifestEncryptor` / `IManifestDecryptor` 四个挂载点。
-- 自动驱动游戏循环。加载调度必须由宿主每帧调用 `NextAssetSystem.Tick`。
+- 自动驱动游戏循环之外的心跳。框架自带自动驱动（编辑器挂 `EditorApplication.update`、运行态建隐藏常驻对象），
+  宿主只在要自己控节拍时才用 `NextAssetSystem.ManualTick()` 接管。
 
 ## 2. 接入准备
 
@@ -160,12 +161,6 @@ public sealed class NextAssetHost : MonoBehaviour
         StartCoroutine(LoadHome());
     }
 
-    private void Update()
-    {
-        // 加载准入、请求推进与延迟卸载都由这一句驱动。
-        NextAssetSystem.Tick();
-    }
-
     private void OnDestroy()
     {
         NextAssetSystem.DestroyAll();
@@ -225,13 +220,14 @@ public sealed class NextAssetHost : MonoBehaviour
 
 关键点：
 
-- `NextAssetSystem.Tick()` 必须每帧调用。框架不自建协程或线程，不调用就永远停在加载中。
+- 加载推进是自动的：框架自带每帧驱动，**不要**再自己调 `NextAssetSystem.Tick()`（同帧会推两次）。
+  要接管节拍就调一次 `NextAssetSystem.ManualTick()`，它会拆掉自动驱动并之后由你每帧调。
 - `AssetHandle` 不是 `AsyncOperationBase`，不能 `await`。用 `IsDone` 轮询，或参考第 5.7 节的协程封装。
 - `handle.Release()` 只减引用，不立刻卸载包体。包体在引用归零后经过延迟卸载时间窗才回收。
 
 ### 3.3 检查清单
 
-- [ ] `NextAssetSystem.Tick()` 每帧执行。
+- [ ] 没有在自动驱动生效时又自己调 `NextAssetSystem.Tick()`（日志会给一次警告）。
 - [ ] 清单版本与 `core.version` 一致。
 - [ ] 清单里的包体文件名与磁盘文件一致（命名样式决定）。
 - [ ] 句柄都调用了 `Release()`。
@@ -328,7 +324,7 @@ LoadAssetAsync(address, type, priority)
 | `CreatePackage` | `static ResourcePackage CreatePackage(...)` | 同上，不返回错误；同名已存在时返回既有实例 |
 | `DestroyPackage` | `static bool DestroyPackage(string packageName)` | 销毁并注销；不存在返回 `false` |
 | `DestroyAll` | `static void DestroyAll()` | 销毁全部包 |
-| `Tick` | `static void Tick()` | 推进每个包的加载准入、请求消费与延迟卸载 |
+| `Tick` | `static void Tick()` | 推进每个包的加载准入、请求消费与延迟卸载；**自动驱动已在调它**，宿主重复调会给一次警告 |
 
 示例：
 
@@ -355,11 +351,6 @@ public sealed class PackageHolder : MonoBehaviour
             LoadingSettings.Default);
 
         ResourcePackage same = NextAssetSystem.GetPackage("core");
-    }
-
-    private void Update()
-    {
-        NextAssetSystem.Tick();
     }
 
     private void OnDestroy()
@@ -413,11 +404,17 @@ public sealed class PackageInitializeOperation : AsyncOperationBase
         byte[] manifestBytes,
         IPlatformBridge platformBridge,
         IManifestDecryptor decryptor,
-        LoadingSettings settings = null);
+        LoadingSettings settings = null,
+        IBundleDecryptor bundleDecryptor = null,
+        IBundlePayloadProvider payloadProvider = null,
+        string remoteBaseUrl = null);
 
     public ResourcePackage Package { get; }
 }
 ```
+
+`remoteBaseUrl` 只对联机模式有意义：它落在包实例上（`ResourcePackage.RemoteBaseUrl`），
+下载器由它派生包体地址。不给时包仍能加载已在本地的包体，但 `CreateDownloaderFromTags` 会拒绝。
 
 行为：
 
@@ -678,6 +675,63 @@ public ResourcePackage(
 - 其余：`UnityAssetEngine`。
 
 直接构造不会注册到 `NextAssetSystem`，`NextAssetSystem.Tick()` 不会推进它。需要注册就用 `NextAssetSystem.CreatePackage`。`timeProvider` 主要供测试注入时间源。
+
+#### 5.2.5 一站式初始化 `PackageBootstrapOperation`
+
+把「版本请求 → 包哈希 → 清单下载校验落地 → 建包」串成一个操作，是三种模式共同的推荐入口。
+
+```csharp
+public sealed class PackageBootstrapOperation : AsyncOperationBase
+{
+    public PackageBootstrapOperation(string packageName, EPackageMode mode, BootstrapOptions options = null);
+
+    public ResourcePackage Package { get; }
+    public string Version { get; }
+    public PackageManifest Manifest { get; }
+    public RemoteService RemoteService { get; }
+}
+```
+
+`BootstrapOptions` 只放「不同接入方真的会不同」的字段：
+
+| 字段 | 用途 |
+|---|---|
+| `RemoteBaseUrl` | 联机必填；落在包实例上，下载器由它派生包体地址 |
+| `EditorSimulationManifestBytes` | 编辑器模拟必填（模拟清单只能由编辑器侧产出） |
+| `PlatformBridge` | 默认 `PlatformBridgeSelector.Select()` |
+| `ManifestDecryptor` / `BundleDecryptor` | 两个解密挂载点，语义与 `PackageInitializeOperation` 一致 |
+| `DownloadBackend` | 默认 `UnityWebDownloadBackend` |
+| `LoadingSettings` | 默认 `LoadingSettings.Default` |
+| `VerifyManifestHash` | 默认 `true`：先请求 `.hash` 再校验清单，防整份清单被替换 |
+| `TimeProvider` | 测试注入确定性时钟 |
+
+```csharp
+var bootstrap = new PackageBootstrapOperation(
+    "core", EPackageMode.Online,
+    new BootstrapOptions { RemoteBaseUrl = "https://cdn.example.com/next" });
+
+if (!bootstrap.WaitForCompletion())   // 或 AsyncOperationSystem.Submit + await
+{
+    UnityEngine.Debug.LogError("初始化失败: " + bootstrap.Error);
+    return;
+}
+
+ResourcePackage package = bootstrap.Package;
+
+// 包体单独下：只构造任务集合，不自动开始传输
+DownloaderOperation downloader = package.CreateDownloaderFromTags(totalConcurrency: 8);
+downloader.Begin();
+```
+
+三种模式的输入差异只有一格：联机给 `RemoteBaseUrl`，离线什么都不用给（读内置
+`{包名}.version` 与 `{包名}_{版本}.bytes`），编辑器模拟给清单字节。缺哪一格就报哪一格，
+错误信息指名该给哪个字段。
+
+它**不下载包体**：初始化成功只表示「清单可用、包已建好」。两步分开，才能让「进不去游戏」
+与「下不动补丁」在日志里是两件事。
+
+同名包已注册时它直接失败并要求先 `DestroyPackage`：`CreatePackage` 会静默返回既有实例，
+于是这次的清单被丢掉，现象是「改了资源没生效」。
 
 ### 5.3 加载入口 `ResourcePackage`
 
@@ -1872,6 +1926,26 @@ public PackageManifest Manifest { get; }
 ### 7.4 `DownloaderOperation`
 
 #### 7.4.1 构造
+
+推荐用包级工厂：远端地址、可写来源、后端与设置都已经收在包实例上，调用方只需要给标签与两个数字。
+
+```csharp
+public DownloaderOperation CreateDownloaderFromTags(
+    string[] tags = null,             // null 或空数组表示全部包体
+    int totalConcurrency = 8,         // ≥3 时留 2 个 VIP 槽位，1-2 不留
+    int maxRetries = 3,
+    IDownloadBackend backend = null,  // 默认 UnityWebDownloadBackend
+    bool skipUpToDate = true,         // 跳过本地已存在且大小一致的包
+    Func<double> timeProvider = null);
+
+DownloaderOperation downloader = package.CreateDownloaderFromTags(new[] { "ui" });
+downloader.Begin();                   // 构造不自动开始传输
+```
+
+只有联机（`Online`）模式的包能建下载器：离线与编辑器模拟没有远端地址也没有可写沙箱，
+调用会抛 `InvalidOperationException` 并说明理由。包没有远端地址时同样显式拒绝。
+
+需要逐项控制时用下面的构造函数：
 
 ```csharp
 public DownloaderOperation(
