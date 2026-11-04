@@ -18,7 +18,7 @@
 | 字段 | 取值 | 说明 |
 |---|---|---|
 | `CollectPath` | 目录或通配 | 收集根；通配取首个通配符前的目录前缀 |
-| `PackStrategy` | `WholeFolder` / `PerAsset` / `MergeByTopLevelFolder` / `RawFile` | `RawFile` 不进 AssetBundle，按地址登记进原生文件表，运行时用 `TryReadRawFile` 读 |
+| `PackStrategy` | `WholeFolder` / `PerAsset` / `MergeByTopLevelFolder` | 非 AssetBundle 文件（热更 dll、配置表）按 `.bytes` 暂存，被导入成 TextAsset 后正常打包 |
 | `AddressRule` | `PathWithoutExtension` / `PrefixRewrite` / `ExplicitMapping` / `AddressByFileName` | 决定运行时寻址键 |
 | `AddressPrefix` / `MappingFilePath` | | 仅对应寻址规则需要；映射文件缺失直接判 `MissingMappingFile`，不回退半份映射 |
 | `IgnorePatterns` / `Tags` | | 标签会沿依赖传到被依赖包，供「按标签拷贝首包」命中 |

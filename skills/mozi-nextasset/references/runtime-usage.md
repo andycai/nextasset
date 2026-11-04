@@ -92,7 +92,6 @@ downloader.Statistics.Progress;           // 聚合进度；FailedBundles 列出
 | `ForceUnloadUnused()` | 跳过时间窗立即回收 |
 | `NotifySceneUnloaded()` | 切场景后收紧时间窗 |
 | `DumpState(failuresOnly)` | 包体/下载运行态文本转储，不含本机绝对路径；写工单贴这个 |
-| `TryReadRawFile(address, out bytes, out error)` | 读 `RawFile` 策略登记的原生文件 |
 
 包体在用的判据有两条：`ProviderCount > 0` **或** `DependentCount > 0`。依赖包自己没有提供者，只看提供者计数会把它提前卸载。
 
