@@ -38,10 +38,8 @@ namespace NextAsset.Manifest.Tests
 
         [TestCase("duplicate-asset")]
         [TestCase("duplicate-bundle")]
-        [TestCase("duplicate-raw")]
         [TestCase("negative-size")]
         [TestCase("unsafe-file")]
-        [TestCase("collision")]
         [TestCase("trailing")]
         [TestCase("unsafe-header")]
         [TestCase("metadata-collision")]
@@ -68,13 +66,7 @@ namespace NextAsset.Manifest.Tests
                 writer.WriteInt64(kind == "negative-size" ? -1 : 1);
                 writer.WriteInt32(0); writer.WriteInt32(0);
             }
-            int rawCount = kind == "duplicate-raw" ? 2 : kind == "collision" ? 1 : 0;
-            writer.WriteInt32(rawCount);
-            for (int i = 0; i < rawCount; i++)
-            {
-                writer.WriteString("raw"); writer.WriteString(kind == "collision" ? "core" : "raw" + i);
-                writer.WriteInt64(1); writer.WriteUInt32(0);
-            }
+            writer.WriteInt32(0);
             if (kind == "trailing") writer.WriteInt32(123);
             Assert.DoesNotThrow(() =>
             {
@@ -133,6 +125,51 @@ namespace NextAsset.Manifest.Tests
                 CollectionAssert.AreEqual(expected.AssetAddresses, actual.AssetAddresses);
                 CollectionAssert.AreEqual(expected.Tags, actual.Tags);
             }
+        }
+
+        // 兼容：v4 产物末尾的原生文件段（含条目）仍能读入，条目丢弃，资源与包不受影响。
+        // 判定点是「丢弃而不报错」：撑掉读取端的丢弃块，这条会以「清单含多余尾部字节」变红。
+        [Test]
+        public void V4_LegacyRawSection_IsReadAndDropped()
+        {
+            var writer = new BufferWriter();
+            writer.WriteInt32(PackageManifest.CurrentFormatVersion);
+            writer.WriteString("pkg");
+            writer.WriteString("1.0.0");
+            writer.WriteInt32((int)EFileNameStyle.BundleName);
+            writer.WriteInt32(1);
+            writer.WriteString("hotfixdll");
+            writer.WriteInt32(0);
+            writer.WriteString("hotfixdll");
+            writer.WriteString("Assets/Game.Res/HotUpdate/hotfix.dll.bytes");
+            writer.WriteInt32(0);
+            writer.WriteInt32(1);
+            writer.WriteString("core");
+            writer.WriteString("h");
+            writer.WriteUInt32(0u);
+            writer.WriteInt64(4L);
+            writer.WriteInt32(1);
+            writer.WriteString("hotfixdll");
+            writer.WriteInt32(0);
+
+            // 旧产物：末尾带两个原生文件条目（该能力已移除）。
+            writer.WriteInt32(2);
+            for (int i = 0; i < 2; i++)
+            {
+                writer.WriteString("raw" + i);
+                writer.WriteString("raw" + i + ".bytes");
+                writer.WriteInt64(4L);
+                writer.WriteUInt32(0u);
+            }
+
+            Assert.IsTrue(ManifestDeserializer.TryRead(
+                writer.ToArray(),
+                new ManifestReadOptions { VerifyIntegrity = false },
+                out PackageManifest manifest,
+                out string error), error);
+            Assert.AreEqual(1, manifest.Assets.Count);
+            Assert.AreEqual(1, manifest.Bundles.Count);
+            Assert.AreEqual("core", manifest.Bundles[0].BundleName);
         }
 
         // T-02 DoD：同一对象重复写入得到字节相等的两次结果。

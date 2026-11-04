@@ -51,34 +51,4 @@ namespace NextAsset.Manifest
             return BundleFileNaming.GetFileName(style, BundleName, FileHash);
         }
     }
-
-/// <summary>
-    /// 原生文件条目：不以 AssetBundle 形式交付的原始文件（热更 dll、配置表、视频等）。
-    /// <para>
-    /// 它与包体的区别只在交付形态：包体要经引擎装载成 <c>AssetBundle</c>，原生文件按字节直接可用。
-    /// 因此它记录地址、落盘文件名、大小与 CRC32，下载与读取共用同一份事实，不需要额外的清单。
-    /// </para>
-    /// </summary>
-    public sealed class RawFileEntry
-    {
-        public RawFileEntry(string address, string fileName, long fileSize, uint fileCrc)
-        {
-            Address = address ?? throw new ArgumentNullException(nameof(address));
-            FileName = string.IsNullOrEmpty(fileName) ? address : fileName;
-            FileSize = fileSize;
-            FileCrc = fileCrc;
-        }
-
-        /// <summary>寻址键：运行期按它读取，通常是不含扩展名的产物名。</summary>
-        public string Address { get; }
-
-        /// <summary>落盘文件名：远端地址与本地文件名都用它，等于包名派生后的物理名。</summary>
-        public string FileName { get; }
-
-        /// <summary>文件字节数；未知时为 0（下载侧按未知处理）。</summary>
-        public long FileSize { get; }
-
-        /// <summary>文件 CRC32；为 0 表示清单没有记录，下载侧退回不做内容校验。</summary>
-        public uint FileCrc { get; }
-    }
 }

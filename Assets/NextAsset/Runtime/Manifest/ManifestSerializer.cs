@@ -5,8 +5,8 @@ namespace NextAsset.Manifest
 {
     /// <summary>
     /// 清单二进制写入：固定字段序 + 尾部 CRC32；不写入资源工程路径与资源标识。
-    /// v2 在包版本之后记录包体命名样式，并在包条目里记录 CRC32；v3 在资源条目里增加包内加载键。
-    /// 读取端仍兼容 v1 与 v2。
+    /// v2 在包版本之后记录包体命名样式，并在包条目里记录 CRC32；v3 在资源条目里增加包内加载键；
+    /// v4 保留末尾的原生文件计数字段但恒为 0（原生文件能力已移除）。读取端仍兼容 v1 与 v2。
     /// </summary>
     public static class ManifestSerializer
     {
@@ -76,21 +76,9 @@ namespace NextAsset.Manifest
 
             if (!legacyRawFiles)
             {
-                var rawFiles = manifest.RawFiles;
-                writer.WriteInt32(rawFiles.Count);
-                for (int i = 0; i < rawFiles.Count; i++)
-                {
-                    RawFileEntry rawFile = rawFiles[i];
-                    if (rawFile == null)
-                    {
-                        throw new ArgumentException("原生文件条目不得为 null", nameof(manifest));
-                    }
-
-                    writer.WriteString(rawFile.Address);
-                    writer.WriteString(rawFile.FileName);
-                    writer.WriteInt64(rawFile.FileSize);
-                    writer.WriteUInt32(rawFile.FileCrc);
-                }
+                // v4 的末尾保留原生文件计数位：该能力已移除，一律写 0。保住布局是为了让旧读取端
+                // 仍能解析新产物，代价是一个 Int32。
+                writer.WriteInt32(0);
             }
 
             return IntegrityCheck.Wrap(writer.ToArray());

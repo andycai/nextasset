@@ -186,29 +186,26 @@ namespace NextAsset.Manifest
                 }
             }
 
-            // v1-v3 没有原生文件表：补空数组，旧产物照常可读。
-            RawFileEntry[] rawFiles = Array.Empty<RawFileEntry>();
+            // v4 的末尾是原生文件表：该能力已移除，但布局仍在。整段读掉并丢弃，
+            // 让历史产物（其中可能真有原生文件条目）照常加载——那些条目已没有任何读路径。
             if (formatVersion >= 4)
             {
-                if (!reader.TryReadInt32(out int rawFileCount) || rawFileCount < 0 || rawFileCount > reader.Remaining)
+                if (!reader.TryReadInt32(out int legacyRawFileCount) || legacyRawFileCount < 0 || legacyRawFileCount > reader.Remaining)
                 {
                     error = "清单原生文件数量非法：" + reader.Error;
                     return false;
                 }
 
-                rawFiles = new RawFileEntry[rawFileCount];
-                for (int i = 0; i < rawFileCount; i++)
+                for (int i = 0; i < legacyRawFileCount; i++)
                 {
-                    if (!reader.TryReadString(out string address)
-                        || !reader.TryReadString(out string fileName)
-                        || !reader.TryReadInt64(out long fileSize)
-                        || !reader.TryReadUInt32(out uint fileCrc))
+                    if (!reader.TryReadString(out _)
+                        || !reader.TryReadString(out _)
+                        || !reader.TryReadInt64(out _)
+                        || !reader.TryReadUInt32(out _))
                     {
                         error = "原生文件条目 " + i + " 读取失败：" + reader.Error;
                         return false;
                     }
-
-                    rawFiles[i] = new RawFileEntry(address, fileName, fileSize, fileCrc);
                 }
             }
 
@@ -239,17 +236,8 @@ namespace NextAsset.Manifest
                     return false;
                 }
             }
-            foreach (var raw in rawFiles)
-            {
-                if (string.IsNullOrWhiteSpace(raw.Address) || !addresses.Add(raw.Address)
-                    || !IsSafeFileName(raw.FileName) || raw.FileSize < 0 || !files.Add(raw.FileName))
-                {
-                    error = "原生文件地址、大小或物理文件冲突: " + raw.Address;
-                    return false;
-                }
-            }
             manifest = new PackageManifest(
-                formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle, rawFiles);
+                formatVersion, packageName, packageVersion, assets, bundles, outputNameStyle);
             error = string.Empty;
             return true;
         }

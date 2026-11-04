@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace NextAsset.Manifest
 {
-    /// <summary>清单容器：格式版本、包名、包版本、包体命名样式、资源数组、包数组与原生文件数组，并建立运行时索引。</summary>
+    /// <summary>清单容器：格式版本、包名、包版本、包体命名样式、资源数组与包数组，并建立运行时索引。</summary>
     public sealed class PackageManifest
     {
         /// <summary>当前实现写出的格式版本；读取到更高版本一律失败。</summary>
@@ -19,7 +19,6 @@ namespace NextAsset.Manifest
         private readonly Dictionary<string, AssetEntry> m_AssetsByAddress = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);
         private readonly Dictionary<string, BundleEntry> m_BundlesByName = new Dictionary<string, BundleEntry>(StringComparer.Ordinal);
         private readonly Dictionary<string, BundleEntry> m_BundlesByIdentifier = new Dictionary<string, BundleEntry>(StringComparer.Ordinal);
-        private readonly Dictionary<string, RawFileEntry> m_RawFilesByAddress = new Dictionary<string, RawFileEntry>(StringComparer.Ordinal);
 
         public PackageManifest(
             int formatVersion,
@@ -27,23 +26,18 @@ namespace NextAsset.Manifest
             string packageVersion,
             AssetEntry[] assets,
             BundleEntry[] bundles,
-            EFileNameStyle outputNameStyle = EFileNameStyle.BundleName,
-            RawFileEntry[] rawFiles = null)
+            EFileNameStyle outputNameStyle = EFileNameStyle.BundleName)
         {
             FormatVersion = formatVersion;
             PackageName = packageName ?? string.Empty;
             PackageVersion = packageVersion ?? string.Empty;
             m_Assets = Array.AsReadOnly((AssetEntry[])(assets ?? Array.Empty<AssetEntry>()).Clone());
             m_Bundles = Array.AsReadOnly((BundleEntry[])(bundles ?? Array.Empty<BundleEntry>()).Clone());
-            m_RawFiles = Array.AsReadOnly((RawFileEntry[])(rawFiles ?? Array.Empty<RawFileEntry>()).Clone());
             OutputNameStyle = BundleFileNaming.IsDefined(outputNameStyle) ? outputNameStyle : EFileNameStyle.BundleName;
             var files = ReservedFileNames(PackageName, PackageVersion);
             foreach (var bundle in m_Bundles)
                 if (bundle != null && !files.Add(bundle.GetFileName(OutputNameStyle)))
                     throw new ArgumentException("包体物理文件冲突: " + bundle.BundleName);
-            foreach (var raw in m_RawFiles)
-                if (raw != null && !files.Add(raw.FileName))
-                    throw new ArgumentException("原生文件物理文件冲突: " + raw.FileName);
             BuildIndices();
         }
 
@@ -62,17 +56,12 @@ namespace NextAsset.Manifest
         private readonly ReadOnlyCollection<BundleEntry> m_Bundles;
         public ReadOnlyCollection<BundleEntry> Bundles => m_Bundles;
 
-        /// <summary>原生文件表（v4 起）；旧清单没有该字段时为空数组。</summary>
-        private readonly ReadOnlyCollection<RawFileEntry> m_RawFiles;
-        public ReadOnlyCollection<RawFileEntry> RawFiles => m_RawFiles;
-
         /// <summary>重建寻址键、包名与包标识三张索引；包标识默认等于包名。</summary>
         public void BuildIndices()
         {
             m_AssetsByAddress.Clear();
             m_BundlesByName.Clear();
             m_BundlesByIdentifier.Clear();
-            m_RawFilesByAddress.Clear();
 
             for (int i = 0; i < m_Assets.Count; i++)
             {
@@ -98,24 +87,6 @@ namespace NextAsset.Manifest
                 if (m_BundlesByName.ContainsKey(bundle.BundleName)) throw new ArgumentException("包名重复: " + bundle.BundleName);
                 m_BundlesByName.Add(bundle.BundleName, bundle);
                 m_BundlesByIdentifier[bundle.BundleName] = bundle;
-            }
-
-            for (int i = 0; i < m_RawFiles.Count; i++)
-            {
-                RawFileEntry rawFile = m_RawFiles[i];
-                if (rawFile == null || string.IsNullOrEmpty(rawFile.Address))
-                {
-                    continue;
-                }
-
-                string key = rawFile.Address.ToLowerInvariant();
-                if (m_RawFilesByAddress.ContainsKey(key))
-                {
-                    // 同地址只可能命中一个：让另一份静默不可达是构建期错误，不是运行期运气问题。
-                    throw new ArgumentException("原生文件地址重复: " + rawFile.Address, nameof(RawFiles));
-                }
-
-                m_RawFilesByAddress[key] = rawFile;
             }
         }
 
@@ -146,13 +117,6 @@ namespace NextAsset.Manifest
         {
             entry = null;
             return !string.IsNullOrEmpty(bundleName) && m_BundlesByName.TryGetValue(bundleName, out entry);
-        }
-
-        /// <summary>按寻址键查询原生文件；输入统一归一为小写。不存在时返回 false 且条目为 null。</summary>
-        public bool TryGetRawFile(string address, out RawFileEntry entry)
-        {
-            entry = null;
-            return !string.IsNullOrEmpty(address) && m_RawFilesByAddress.TryGetValue(address.ToLowerInvariant(), out entry);
         }
 
         /// <summary>按包标识查询；包标识默认等于包名。不存在时返回 false 且条目为 null。</summary>
