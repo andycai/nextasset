@@ -101,8 +101,25 @@ namespace NextAsset.Loading
         private static void RuntimeBootstrap()
         {
             TeardownAutoDrive();
-            s_ManualMode = false;
             EnsureAutoDrive();
+        }
+
+        /// <summary>
+        /// 新一次播放会话的静态态清理。
+        /// <para>
+        /// 必须在 <see cref="RuntimeInitializeLoadType.SubsystemRegistration"/>（早于任何 Awake）做，
+        /// 而不是在 AfterSceneLoad 里顺手清零：宿主可能在 Awake 里就 ManualTick() 接管节拍，
+        /// 而 AfterSceneLoad 晚于 Awake——在那里清 <c>s_ManualMode</c> 会把接管静默撤销，
+        /// 于是自动驱动又挂上，宿主随后每帧调 Tick() 就变成同帧推两次，还会背一条「重复调用」的锅。
+        /// 关掉域重载反复进播放模式时，静态字段会跨会话残留，所以这一步不能省。
+        /// </para>
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetForNewPlaySession()
+        {
+            TeardownAutoDrive();
+            s_ManualMode = false;
+            s_TickWarned = false;
         }
 
         private static void EditorTick()

@@ -58,5 +58,44 @@ namespace NextAsset.Loading.Tests
 
             LogAssert.NoUnexpectedReceived();
         }
+
+        /// <summary>
+        /// Awake 里做的接管不能被 AfterSceneLoad 的启动钩子静默撤销：
+        /// 撤销之后自动驱动重新挂上，宿主随后每帧的 Tick 变成同帧推两次，还会背一条「重复调用」的警告。
+        /// </summary>
+        [Test]
+        public void Manual_Takeover_Survives_After_Scene_Load_Bootstrap()
+        {
+            NextAssetSystem.ManualTick();
+            Assert.IsFalse(NextAssetSystem.IsAutoDriveActive, "ManualTick 之后自动驱动必须已拆掉。");
+
+            // AfterSceneLoad 的钩子是私有静态：用反射调它，避免为测试在生产代码上开口子。
+            System.Reflection.MethodInfo bootstrap = typeof(NextAssetSystem).GetMethod(
+                "RuntimeBootstrap", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.IsNotNull(bootstrap, "找不到 RuntimeBootstrap：钩子改名后这条用例会失效，必须同时更新。");
+            bootstrap.Invoke(null, null);
+
+            Assert.IsFalse(
+                NextAssetSystem.IsAutoDriveActive,
+                "AfterSceneLoad 不许撤销 Awake 里做的接管，否则宿主每帧 Tick 会变成同帧推两次。");
+
+            NextAssetSystem.Tick();
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        /// <summary>新一次播放会话的清理（SubsystemRegistration）仍然要能清掉接管：关域重载时会跨会话残留。</summary>
+        [Test]
+        public void New_Play_Session_Reset_Clears_Takeover()
+        {
+            NextAssetSystem.ManualTick();
+
+            System.Reflection.MethodInfo reset = typeof(NextAssetSystem).GetMethod(
+                "ResetForNewPlaySession", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.IsNotNull(reset, "找不到 ResetForNewPlaySession：会话清理被删掉后这条用例会失效。");
+            reset.Invoke(null, null);
+
+            NextAssetSystem.EnsureAutoDrive();
+            Assert.IsTrue(NextAssetSystem.IsAutoDriveActive, "新会话必须能重新挂上自动驱动。");
+        }
     }
 }

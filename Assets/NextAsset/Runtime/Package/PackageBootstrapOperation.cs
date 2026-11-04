@@ -200,8 +200,7 @@ namespace NextAsset.Loading
             m_Service = new RemoteService(m_Options.RemoteBaseUrl, m_PackageName);
             m_FileAccess = FileAccessFactory.Create(EFileAccessMode.Online, m_PackageName, m_Bridge);
 
-            IDownloadBackend backend = m_Options.DownloadBackend ?? new UnityWebDownloadBackend();
-            Drive(new RemoteVersionOperation(m_Service, backend, timeProvider: m_Options.TimeProvider));
+            Drive(new RemoteVersionOperation(m_Service, Backend(), timeProvider: m_Options.TimeProvider));
         }
 
         /// <summary>读内置清单：先读 `{包名}.version` 取版本，再读 `{包名}_{版本}.bytes`。</summary>
@@ -283,6 +282,13 @@ namespace NextAsset.Loading
                     Version = Package?.Manifest?.PackageVersion ?? m_Version;
                     SetProgress(1f);
                     SetSucceeded();
+                    return;
+
+                default:
+                    // 新增原语却忘了在这里接下一步时，症状会是「初始化永不完成且没有错误」。
+                    // 宁可在这里显式判失败，也不要把卡死留给调用方去找。
+                    SetFailed("内部错误：未识别的初始化步骤 " + finished.GetType().Name
+                        + " 已完成但没有接手者，流程会永远停在执行中。");
                     return;
             }
         }

@@ -303,7 +303,15 @@ namespace NextAsset.Loading
         /// <param name="totalConcurrency">总并发；需 ≥1。大于等于 3 时留 2 个 VIP 槽位，否则不留。</param>
         /// <param name="maxRetries">单个包体的最大重试次数。</param>
         /// <param name="backend">下载后端；null 时用标准网络请求实现。</param>
-        /// <param name="skipUpToDate">为真时跳过本地已存在且大小一致的包体（首包已内置的条目不会被重下）。</param>
+        /// <param name="skipUpToDate">
+        /// 为真时跳过本地已存在且大小一致的包体（首包已内置的条目不会被重下）。默认**开**，与
+        /// <see cref="DownloaderOperation.FromTags"/> 的默认（关）不同：那个底层原语保持「全量下载」的旧语义，
+        /// 而这个入口面向业务，热更场景下重下全部包体是纯浪费。
+        /// <para>
+        /// 判据是「文件存在且大小一致」，不看内容也在计划阶段不读全文件——所以同尺寸的内容变更检不出来，
+        /// 它只在「版本号变了、包体大小也变了」时保证正确；可疑时传 false 强制全量。
+        /// </para>
+        /// </param>
         /// <param name="timeProvider">时间源；测龄/退避用例注入确定性时钟。</param>
         public DownloaderOperation CreateDownloaderFromTags(
             string[] tags = null,

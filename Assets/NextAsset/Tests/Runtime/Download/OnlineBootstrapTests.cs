@@ -50,7 +50,9 @@ namespace NextAsset.Download.Online
         [SetUp]
         public void SetUp()
         {
-            CleanSandbox();
+            // 清理失败必须红：后面每条断言都建立在「沙盒是空的」之上，
+            // 而包名、包体文件名与字节都是固定的，残留的上一轮产物能让「下载了」恒真。
+            DeleteSandboxOrFail();
 
             m_Bundle = BundleContent();
             m_Manifest = new PackageManifest(
@@ -81,7 +83,18 @@ namespace NextAsset.Download.Online
                 m_Server = null;
             }
 
-            CleanSandbox();
+            // TearDown 不判红：清理失败已经在下一轮的 SetUp 里会失败，那里才是判定的位置。
+            try
+            {
+                if (Directory.Exists(SandboxRoot))
+                {
+                    Directory.Delete(SandboxRoot, true);
+                }
+            }
+            catch (Exception)
+            {
+                // 见上：SetUp 的 DeleteSandboxOrFail 是执行者。
+            }
         }
 
         /// <summary>全链成功：清单经网络校验落地，包体真实落到沙盒。</summary>
@@ -98,15 +111,20 @@ namespace NextAsset.Download.Online
             Assert.AreEqual(Version, bootstrap.Version);
             Assert.AreEqual(m_Server.BaseUrl, bootstrap.Package.RemoteBaseUrl, "远端地址必须落在包实例上。");
             Assert.IsTrue(File.Exists(Path.Combine(SandboxRoot, ManifestFileName())), "校验通过的清单必须落地。");
+            ManifestLandedByThisRun(Path.Combine(SandboxRoot, ManifestFileName()));
 
             DownloaderOperation downloader = bootstrap.Package.CreateDownloaderFromTags(skipUpToDate: false);
             Assert.AreEqual(1, downloader.TotalDownloadCount, "清单里有一个包体，就应生成一个下载任务。");
+
+            string landed = Path.Combine(SandboxRoot, BundleName);
+            Assert.IsFalse(
+                File.Exists(landed),
+                "下载开始前沙盒里就已经有同名包体（" + landed + "）：本用例的「已落到盘上」断言会变成恒真。");
 
             downloader.Begin();
             yield return RunUntilDone(downloader, downloader.Tick);
 
             Assert.IsTrue(downloader.IsSucceeded, downloader.Error);
-            string landed = Path.Combine(SandboxRoot, BundleName);
             Assert.IsTrue(File.Exists(landed), "包体必须真的落到沙盒：" + landed);
             CollectionAssert.AreEqual(m_Bundle, File.ReadAllBytes(landed), "落地的字节必须与远端一致。");
         }
@@ -206,7 +224,8 @@ namespace NextAsset.Download.Online
             return data;
         }
 
-        private static void CleanSandbox()
+        /// <summary>SetUp/TearDown 用：删不掉就红。吞异常会让「已落盘」类断言在残留文件上恒真。</summary>
+        private static void DeleteSandboxOrFail()
         {
             try
             {
@@ -215,10 +234,17 @@ namespace NextAsset.Download.Online
                     Directory.Delete(SandboxRoot, true);
                 }
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // 清理失败不影响判定：SetUp 里的清理才是「不许残留旧包体」的执行者。
+                Assert.Fail("沙盒清不掉（" + SandboxRoot + "）：" + exception.Message
+                    + "。本用例的落盘断言会因此在残留文件上恒真，所以这里必须失败。");
             }
+        }
+
+        /// <summary>清单已经由 SetUp 证不存在，这里再确认它是本次写下的（大小与内容都对得上）。</summary>
+        private void ManifestLandedByThisRun(string path)
+        {
+            Assert.AreEqual(m_ManifestBytes.LongLength, new FileInfo(path).Length, "落地的清单必须是本次这份字节。");
         }
     }
 }

@@ -24,7 +24,7 @@
 
 - **依赖方向：** `Assets/NextAsset/Runtime/` 的 asmdef 零外部引用；平台差异只允许出现在 `Runtime/Platforms/` 与 `Runtime/FileAccess/`，其余模块不含条件编译分支。`Editor/` 依赖 `Runtime/`，反向不成立。
 - **包实例不共享静态状态：** `ResourcePackage` 持有自己的清单、缓存与调度视图；全局只有 `NextAssetSystem` 这一处注册表与驱动入口。新增静态字段前先问它是否会被第二个包读到。
-- **调度由宿主驱动：** 框架不自建线程或协程心跳，进度靠宿主每帧调用 `NextAssetSystem.Tick` 推进；任何依赖「后台自己会跑」的设计都破坏这条前提。
+- **帧驱动归 `NextAssetSystem` 独占：** 框架自带自动驱动（编辑器编辑态挂 `EditorApplication.update`，运行态建隐藏常驻对象），`EnsureAutoDrive` 幂等自举，宿主零负担。要自己控节拍就调 `ManualTick()`——它先拆掉自动驱动再推一帧，之后由宿主每帧调；两条路互斥。自动驱生效时宿主再调 `Tick()` 会打一次警告（同帧推进两次会让准入翻倍、延迟卸载提前）。框架仍不自建线程。
 - **包体在用的判据有两条：** 有提供者（`ProviderCount > 0`）或**被其它包依赖**（`DependentCount > 0`）。依赖包自身没有提供者，只看提供者计数会把它在时间窗后卸载，而依赖方仍在读它的贴图/材质；时间窗回收、强制回收与切场景回收三条路径必须同口径，`Destroy` 则无条件 `ReleaseAll`。
 - **帧驱动路径上的登记与释放必须幂等：** `BundleCache.Tick()` 与 `HandleBase.Release` 每帧都可能被调用，未登记即 no-op；抛异常会打断整帧。
 - **同一资源只归属一个包：** 收集侧的 `ConsolidateSharedAssets` 保持该不变量，场景由 `SplitSceneBundles` 独立成包，脚本与着色器片段由 `CollectorAssetFilter` 排除——三条都是引擎拒绝整批构建的硬约束。

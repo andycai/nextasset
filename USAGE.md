@@ -772,7 +772,7 @@ public sealed class AssetLoader : MonoBehaviour
 
         while (!handle.IsDone)
         {
-            yield return null;   // 宿主每帧调用 NextAssetSystem.Tick()
+            yield return null;   // 推进由自动驱动负责，宿主不必调 Tick()
         }
 
         if (handle.IsFailed)
@@ -1727,10 +1727,6 @@ public sealed class HotUpdate : MonoBehaviour
 {
     private ResourcePackage m_Package;
 
-    private void Update()
-    {
-        NextAssetSystem.Tick();   // 建包之后，加载仍然要靠这一句
-    }
 
     public IEnumerator Run(string packageName, string baseUrl)
     {
@@ -3985,7 +3981,7 @@ public static class EditorSimulation
 #endif
 ```
 
-运行时必须仍在同一进程里每帧 `NextAssetSystem.Tick()`。`EditorAssetEngine` 的路径缓存是静态的；资源新增或改名后调用 `EditorAssetEngine.ResetPathCache()`。
+推进由自动驱动负责（宿主不必调 `NextAssetSystem.Tick()`）；进度必须在**同一进程**里被推进，跨进程不会共享内存态。`EditorAssetEngine` 的路径缓存是静态的；资源新增或改名后调用 `EditorAssetEngine.ResetPathCache()`。
 
 ### 11.15 构建报告与自定义扩展
 
@@ -4147,7 +4143,7 @@ var init = new PackageInitializeOperation(
     "core", EPackageMode.Offline, manifestBytes, null, null);
 init.WaitForCompletion();
 
-// 每帧 NextAssetSystem.Tick()
+// 推进由自动驱动负责，不需要每帧 Tick()
 ```
 
 适合不需要更新的单机、买量包、审核包。
@@ -4677,8 +4673,8 @@ UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity
 1. 用 `CollectorConfig` 描述收集范围。
 2. 用 `BuildSettings` + `BuildRunner` 或 Builder Window 构建。
 3. 用 `FileAccessFactory` 装配来源。
-4. 用 `PackageInitializeOperation` 或 `NextAssetSystem.CreatePackage` 建包。
-5. 每帧 `NextAssetSystem.Tick()`。
+4. 用 `PackageBootstrapOperation`（首选）、`PackageInitializeOperation` 或 `NextAssetSystem.CreatePackage` 建包。
+5. 确认没有在自动驱动生效时又自己调 `NextAssetSystem.Tick()`（要接管节拍请用 `ManualTick()`）。
 6. 用 `LoadAssetAsync` / `LoadSceneAsync` 加载，轮询 `IsDone`，用完 `Release()`。
 7. 需要热更新时接 `RemoteVersionOperation` -> `UpdateManifestOperation` -> `DownloaderOperation`。
 

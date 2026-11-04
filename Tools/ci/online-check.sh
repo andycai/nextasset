@@ -51,9 +51,13 @@ PY
 read -r total passed failed skipped <<< "$summary"
 printf '[online] total=%s passed=%s failed=%s skipped=%s\n' "$total" "$passed" "$failed" "$skipped"
 
-# 断言必须能失败：total 为 0 说明过滤器没匹配上任何用例（改名、asmdef 没引用都会这样），
-# 那时 failed=0 同样成立，只看 failed 会把「一个用例都没跑」当成通过。
+# 断言必须能失败，而 failed=0 有两个假绿来源，都要单独挡：
+#   1. total=0：过滤器没匹配上任何用例（改名、asmdef 没引用都会这样）
+#   2. skipped 吃掉全部用例：Assert.Ignore / [UnityPlatform] 会把用例降级成 Skip，
+#      那时 total=3 passed=0 failed=0 skipped=3 同样成立
 [ "${total:-0}" -gt 0 ] || die "没有任何用例被执行（过滤器可能失配）：$RESULTS"
+[ "${skipped:-0}" -lt "${total:-0}" ] || die "全部用例被跳过（${skipped}/${total}），没有任何行为被验证：$RESULTS"
+[ "${passed:-0}" -gt 0 ] || die "没有一条用例真正通过（passed=0）：$RESULTS"
 [ "${failed:-1}" = "0" ] || {
   grep -E "<failure>" "$RESULTS" | head -10 >&2 || true
   die "用例未通过。日志：$WORK/tests.log"
