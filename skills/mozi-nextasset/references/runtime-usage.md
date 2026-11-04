@@ -20,10 +20,13 @@ FileAccessSet set = FileAccessFactory.Create(EFileAccessMode.Online, "core", Pla
 
 ## 建包
 
-两条路，别混用：
+三条路，别混用：
 
-- **操作式**（推荐，带清单解密与完整性校验）：`PackageInitializeOperation(packageName, mode, manifestBytes, bridge, decryptor, settings, bundleDecryptor, payloadProvider)` → `AsyncOperationSystem.Submit(...)` → `await`。成功后在 `.Package` 取包。
-- **直接式**（已有 `PackageManifest` 对象时）：`NextAssetSystem.CreatePackage(name, mode, manifest, readOnly, writable, engine, settings, bundleDecryptor, payloadProvider)`。同名包已存在时返回既有实例，不抛异常。
+- **一站式**（首选）：`PackageBootstrapOperation(packageName, mode, options)` → `AsyncOperationSystem.Submit(...)` → `await`。联机模式自己走「版本 → 包哈希 → 清单」并建包；离线读内置产物；编辑器模拟要 `options.EditorSimulationManifestBytes`。成功后在 `.Package` 取包，远端地址落在 `package.RemoteBaseUrl`，下载器用 `package.CreateDownloaderFromTags(tags, concurrency, retries)`。
+- **操作式**（清单字节已在手上时，带清单解密与完整性校验）：`PackageInitializeOperation(packageName, mode, manifestBytes, bridge, decryptor, settings, bundleDecryptor, payloadProvider, remoteBaseUrl)` → `AsyncOperationSystem.Submit(...)` → `await`。成功后在 `.Package` 取包。
+- **直接式**（已有 `PackageManifest` 对象时）：`NextAssetSystem.CreatePackage(name, mode, manifest, readOnly, writable, engine, settings, bundleDecryptor, payloadProvider, remoteBaseUrl)`。同名包已存在时返回既有实例，不抛异常——要「同名就重建」得先 `DestroyPackage`。
+
+联机模式不给 `remoteBaseUrl` 也能建包并加载本地已有包体，但建不出下载器（会显式拒绝并指名该字段）。
 
 `LoadingSettings(unloadDelaySeconds, runtimeSettings)` 控制包体延迟卸载窗（默认 30s）与槽位/老化参数（`NextAssetSettings.Default` = 8 槽位 / 2 VIP / 1 磁盘槽，5s 老化间隔）。涉及时间的 API 都留了 `timeProvider` 参数（`Func<double>`），测试里用假时钟代替真实秒表。
 
@@ -95,7 +98,7 @@ downloader.Statistics.Progress;           // 聚合进度；FailedBundles 列出
 
 ## 驱动
 
-- 默认：什么都不用做。编辑器编辑态挂 `EditorApplication.update`，运行态创建隐藏 `DontDestroyOnLoad` 对象每帧 `Tick`。
+- 默认：什么都不用做。编辑器编辑态挂 `EditorApplication.update`，运行态创建隐藏 `DontDestroyOnLoad` 对象每帧 `Tick`。自动驱已生效时宿主再调 `NextAssetSystem.Tick()` 会给一次警告（同帧会推两次）。
 - 自驱：调一次 `NextAssetSystem.ManualTick()` 接管（拆掉自动驱动），之后每帧自己调。
 - 单包推进：`package.Tick()` 做「加载准入 → 消费完成请求 → 延迟卸载」；`AsyncOperationSystem.Tick()` 推全局操作队列。`NextAssetSystem.Tick()` 两者都推。
 - 测试隔离：`NextAssetSystem.ResetAutoDriveForTests()`、`AsyncOperationSystem.ResetForTests()`。
