@@ -211,29 +211,16 @@ namespace NextAsset.Editor.Collector
                     }
                 }
 
-                // 原生文件不进 AssetBundle：只登记地址与落盘文件名，构建期按字节原样拷进交付目录。
-                // 它不参与包划分，也不参与「同一资源只归属一个包」的约束——它本来就不是包内容。
-                if (group.PackStrategy == EBundlePackStrategy.RawFile)
+                // 旧配置里的 3 曾是 RawFile：枚举值已移除，但已保存的组仍带着它。
+                // 静默降级会把「非 AssetBundle 文件」当成普通资源打包，必须显式拒绝并给出改法。
+                if (!Enum.IsDefined(typeof(EBundlePackStrategy), group.PackStrategy))
                 {
-                    closureAssets.Sort(StringComparer.Ordinal);
-                    for (int i = 0; i < closureAssets.Count; i++)
-                    {
-                        string path = closureAssets[i];
-                        if (!rootSet.Contains(path))
-                        {
-                            // 只交付本组直接收集到的文件：依赖闭包里的资源属于别人，原样拷贝会造出第二份真相。
-                            continue;
-                        }
-
-                        if (!pathToAddress.TryGetValue(path, out string address) || string.IsNullOrEmpty(address))
-                        {
-                            continue;
-                        }
-
-                        result.RawFiles.Add(new CollectedRawFile(address, path, Path.GetFileName(path)));
-                    }
-
-                    continue;
+                    return Fail(
+                        result,
+                        ECollectFailure.InvalidGroup,
+                        "收集组 " + group.Name + " 的打包策略 " + (int)group.PackStrategy + " 已不再支持（RawFile 已移除）："
+                        + "改用 WholeFolder / PerAsset / MergeByTopLevelFolder；"
+                        + "非 AssetBundle 文件按 .bytes 暂存后被导入为 TextAsset 正常打包。");
                 }
 
                 List<CollectedBundle> packed = BundlePackStrategies.Pack(

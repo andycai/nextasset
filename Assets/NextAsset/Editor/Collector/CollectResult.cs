@@ -33,26 +33,6 @@ namespace NextAsset.Editor.Collector
         public string[] Tags { get; set; }
     }
 
-    /// <summary>一个待原样交付的原生文件：寻址键、来源路径与落盘文件名。</summary>
-    public sealed class CollectedRawFile
-    {
-        public CollectedRawFile(string address, string sourcePath, string fileName)
-        {
-            Address = address;
-            SourcePath = sourcePath;
-            FileName = fileName;
-        }
-
-        /// <summary>寻址键：运行期按它读取。</summary>
-        public string Address { get; }
-
-        /// <summary>工程内的来源路径。</summary>
-        public string SourcePath { get; }
-
-        /// <summary>交付目录里的文件名。</summary>
-        public string FileName { get; }
-    }
-
     /// <summary>收集中间结果：资源集合、包划分、寻址键、依赖关系与失败信息。</summary>
     public sealed class CollectResult
     {
@@ -74,9 +54,6 @@ namespace NextAsset.Editor.Collector
         public List<string> SharedAssets { get; } = new List<string>();
 
         public List<CollectedBundle> Bundles { get; } = new List<CollectedBundle>();
-
-        /// <summary>原生文件：不进 AssetBundle，按地址原样交付。</summary>
-        public List<CollectedRawFile> RawFiles { get; } = new List<CollectedRawFile>();
 
         public Dictionary<string, string> AddressByPath { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
 

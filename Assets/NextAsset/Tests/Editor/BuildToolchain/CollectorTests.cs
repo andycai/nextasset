@@ -202,6 +202,23 @@ namespace NextAsset.BuildToolchain.Tests
             StringAssert.Contains("assets/textures/tex", result.ErrorMessage);
         }
 
+        // 迁移：已保存的旧配置里可能还带着已移除的 PackStrategy 3（RawFile）。
+        // 必须判失败并给出改法，不能静默降级——静默降级会把非 AssetBundle 文件当普通资源打包。
+        [Test]
+        public void RemovedRawFileStrategy_FailsWithActionableMessage()
+        {
+            var source = new TestAssetSource().Add("Assets/Hot/hotfix.dll.bytes");
+            CollectGroup group = Group("hot", "Assets/Hot");
+            group.PackStrategy = (EBundlePackStrategy)3;
+
+            CollectResult result = CollectorRunner.Run(NewConfig(group), Context(source));
+
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual(ECollectFailure.InvalidGroup, result.Failure);
+            StringAssert.Contains("已不再支持", result.ErrorMessage);
+            StringAssert.Contains("PerAsset", result.ErrorMessage);
+        }
+
         // AC-7 / REQ-7：一次成功构建后包体、清单与版本记录文件同时存在且可被运行时读取。
         [Test]
         public void AC7_SuccessfulBuild_WritesBundleManifestAndVersionFiles()

@@ -146,7 +146,6 @@ namespace NextAsset.Editor.Build
             progress?.Stage("交付", "按命名样式改名并搬进交付目录");
             watch = Stopwatch.StartNew();
             DeliverBundles(build, packageDirectory);
-            DeliverRawFiles(collect, packageDirectory);
             watch.Stop();
             result.AddStage("交付", watch, parameters.FileNameStyle.ToString());
 
@@ -343,24 +342,6 @@ namespace NextAsset.Editor.Build
         /// 把中间目录里的包体按命名样式改名后复制进交付目录。
         /// 必须复制而不是移动：中间目录是引擎的增量缓存，搬走文件会让下次构建退化成全量重建。
         /// </summary>
-        /// <summary>
-        /// 原生文件直接拷进交付目录：它们不进 AssetBundle，远端按文件名取，本地按文件名读。
-        /// 落盘文件名取自收集结果，与清单里记录的一致——两处必须同名，否则运行期永远找不到文件。
-        /// </summary>
-        private static void DeliverRawFiles(CollectResult collect, string packageDirectory)
-        {
-            for (int i = 0; i < collect.RawFiles.Count; i++)
-            {
-                CollectedRawFile rawFile = collect.RawFiles[i];
-                if (rawFile == null || string.IsNullOrEmpty(rawFile.FileName) || !File.Exists(rawFile.SourcePath))
-                {
-                    continue;
-                }
-
-                File.Copy(rawFile.SourcePath, Path.Combine(packageDirectory, rawFile.FileName), true);
-            }
-        }
-
         private static void DeliverBundles(BuildOutput build, string packageDirectory)
         {
             for (int i = 0; i < build.Bundles.Count; i++)

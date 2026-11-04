@@ -249,32 +249,13 @@ namespace NextAsset.Editor.Build
                 EnsureUniqueLoadKeys(assetEntries);
             }
 
-            // 原生文件：大小与 CRC32 在构建期算出并写进清单，运行期读它时才有可校验的期望值。
-            var rawFileEntries = new List<RawFileEntry>();
-            for (int i = 0; i < collect.RawFiles.Count; i++)
-            {
-                CollectedRawFile rawFile = collect.RawFiles[i];
-                if (rawFile == null || !File.Exists(rawFile.SourcePath))
-                {
-                    continue;
-                }
-
-                byte[] content = File.ReadAllBytes(rawFile.SourcePath);
-                rawFileEntries.Add(new RawFileEntry(
-                    rawFile.Address,
-                    rawFile.FileName,
-                    content.LongLength,
-                    NextAsset.Utility.CRC32.Compute(content)));
-            }
-
             return new PackageManifest(
                 PackageManifest.CurrentFormatVersion,
                 packageName,
                 packageVersion,
                 assetEntries.ToArray(),
                 bundleEntries.ToArray(),
-                fileNameStyle,
-                rawFileEntries.ToArray());
+                fileNameStyle);
         }
 
         /// <summary>由同一收集结果构造模拟清单，额外填充资源工程路径与资源标识。</summary>
