@@ -182,26 +182,27 @@ namespace NextAsset.Editor.Build
             return BuildPaths.GetStreamingAssetsDirectory(m_PackageName);
         }
 
-        /// <summary>按当前资产字段组合一次构建的输入参数。</summary>
-        public BuildParameters CreateParameters()
+        /// <summary>按「是否使用依赖缓存」构造依赖缓存库；未启用时返回 null。</summary>
+        public AssetDependencyDatabase CreateDependencyDatabase()
         {
-            AssetDependencyDatabase dependencyDatabase = null;
-            if (m_UseAssetDependencyDB)
+            if (!m_UseAssetDependencyDB)
             {
-                dependencyDatabase = new AssetDependencyDatabase();
-                dependencyDatabase.Load(BuildPaths.GetDependencyDatabasePath());
+                return null;
             }
 
+            var dependencyDatabase = new AssetDependencyDatabase();
+            dependencyDatabase.Load(BuildPaths.GetDependencyDatabasePath());
+            return dependencyDatabase;
+        }
+
+        /// <summary>按当前字段组合一次构建的输入参数。</summary>
+        public BuildParameters CreateParameters()
+        {
+            CollectorContext context = CollectorContextFactory.Create(this, out AssetDependencyDatabase dependencyDatabase);
             return new BuildParameters
             {
                 Config = m_CollectorConfig,
-                Context = new CollectorContext
-                {
-                    Source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot, dependencyDatabase),
-                    MappingFileLoader = path => CollectorMappingFile.Load(BuildPaths.ProjectRoot, path),
-                    EnableAssetPathValidation = m_EnableAssetPathValidation,
-                    PackSharedAssetsAlone = m_PackSharedAssetsAlone,
-                },
+                Context = context,
                 DependencyDatabase = dependencyDatabase,
                 BundleEncryptor = EncryptionCatalog.CreateBundleEncryptor(BundleEncryptorName),
                 ManifestEncryptor = EncryptionCatalog.CreateManifestEncryptor(ManifestEncryptorName),

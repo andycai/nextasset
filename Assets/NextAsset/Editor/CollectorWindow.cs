@@ -418,6 +418,18 @@ namespace NextAsset.Editor
             }
         }
 
+        /// <summary>预览状态里写明本次用的选项来源：没有构建设置资产时就是默认值。</summary>
+        private static string DescribeOptions(BuildSettings settings)
+        {
+            if (settings == null)
+            {
+                return "，工程内无构建设置资产，用默认值";
+            }
+
+            return "，共享资源独立成包 " + (settings.PackSharedAssetsAlone ? "开" : "关")
+                + "，依赖缓存 " + (settings.UseAssetDependencyDB ? "开" : "关");
+        }
+
         private void CreateConfig()
         {
             string path = AssetDatabase.GenerateUniqueAssetPath("Assets/NextAssetCollectorConfig.asset");
@@ -442,14 +454,14 @@ namespace NextAsset.Editor
         {
             try
             {
-                var context = new CollectorContext
-                {
-                    Source = new AssetDatabaseCollectorSource(BuildPaths.ProjectRoot),
-                    MappingFileLoader = path => CollectorMappingFile.Load(BuildPaths.ProjectRoot, path),
-                };
+                // 与构建同源取上下文：预览漏掉路径校验、共享资源独立成包或依赖缓存，
+                // 就会给出与真实构建不同的包划分。
+                BuildSettings settings = BuildSettingsUtility.Find();
+                CollectorContext context = CollectorContextFactory.Create(settings, out _);
                 m_Preview = CollectorRunner.Run(config, context, package != null ? package.Name : null);
                 m_Status = m_Preview.Success
-                    ? "收集预览: " + m_Preview.Bundles.Count + " 个包 / " + m_Preview.Assets.Count + " 个资源"
+                    ? "收集预览（选项同构建" + DescribeOptions(settings) + "）: "
+                        + m_Preview.Bundles.Count + " 个包 / " + m_Preview.Assets.Count + " 个资源"
                     : "收集失败: " + m_Preview.ErrorMessage;
             }
             catch (Exception exception)
