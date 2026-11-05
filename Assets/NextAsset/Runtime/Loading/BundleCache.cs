@@ -164,7 +164,7 @@ namespace NextAsset.Loading
                     continue;
                 }
 
-                if (loader.ProviderCount > 0 || loader.DependentCount > 0)
+                if (loader.ProviderCount > 0 || loader.DependentCount > 0 || loader.InFlightLoads > 0)
                 {
                     loader.UnloadAt = double.PositiveInfinity;
                     continue;
@@ -215,7 +215,7 @@ namespace NextAsset.Loading
             for (int i = 0; i < m_Order.Count; i++)
             {
                 BundleLoader loader = m_Order[i];
-                if (loader.IsUnloaded || loader.ProviderCount > 0 || loader.DependentCount > 0)
+                if (loader.IsUnloaded || loader.ProviderCount > 0 || loader.DependentCount > 0 || loader.InFlightLoads > 0)
                 {
                     continue;
                 }
@@ -232,7 +232,8 @@ namespace NextAsset.Loading
         {
             for (int i = 0; i < m_Order.Count; i++)
             {
-                if (!m_Order[i].IsUnloaded && m_Order[i].ProviderCount == 0 && m_Order[i].DependentCount == 0)
+                if (!m_Order[i].IsUnloaded && m_Order[i].ProviderCount == 0 && m_Order[i].DependentCount == 0
+                    && m_Order[i].InFlightLoads == 0)
                 {
                     m_Order[i].UnloadAt = 0.0;
                 }
@@ -243,6 +244,12 @@ namespace NextAsset.Loading
 
         private void Unload(BundleLoader loader)
         {
+            if (loader.InFlightLoads > 0)
+            {
+                // 在途加载期间包体还没交给加载器：现在卸载只清托管标志，加载完成后会被重新挂上。
+                return;
+            }
+
             // 真正释放本机包体：只清托管标志不会回收 AssetBundle 及其已加载资源的内存。
             IEngineRequest bundleRequest = loader.BundleRequest;
             loader.BundleRequest = null;

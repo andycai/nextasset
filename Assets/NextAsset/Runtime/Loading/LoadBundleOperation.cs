@@ -21,6 +21,10 @@ namespace NextAsset.Loading
             m_Cache = cache;
             m_Loader = loader;
             Priority = priority;
+
+            // 存活期计数：完成、失败与取消都会触发完成回调，配对消减不会漏。
+            loader?.AddInFlightLoad();
+            AddCompletionCallback(_ => loader?.RemoveInFlightLoad());
         }
 
         internal void Cancel()

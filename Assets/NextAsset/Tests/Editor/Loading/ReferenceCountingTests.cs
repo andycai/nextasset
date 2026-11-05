@@ -117,6 +117,34 @@ namespace NextAsset.Loading.Tests
             Assert.AreEqual(1, m_Engine.UnloadBundleCount, "卸载必须调用引擎释放本机包体");
         }
 
+        // NA-2：最后一个句柄在包加载途中释放时，加载器不得被回收——包创建请求还在飞，
+        // 卸载只能清托管标志，而加载完成会把 IsUnloaded 复位并重新挂上包体，等于复活已卸载的加载器。
+        [Test]
+        public void InFlightBundleLoad_IsNotUnloadedByMaintenance()
+        {
+            m_Engine.HoldBundleRequests = true;
+            ResourcePackage package = CreatePackage();
+            AssetHandle handle = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.AreEqual(1, m_Engine.InFlightBundleCount, "包创建请求应停留在未完成状态");
+            BundleLoader loader = FindLoader(package, "core.bundle");
+
+            handle.Release();
+            Assert.AreEqual(0, loader.ProviderCount, "句柄全部释放后提供者引用归零");
+
+            package.NotifySceneUnloaded();
+            Assert.AreEqual(0, m_Engine.UnloadBundleCount, "在途加载期间不得对引擎请求执行卸载");
+            Assert.IsFalse(loader.IsUnloaded, "在途加载期间不得把加载器置为已卸载");
+
+            m_Engine.ReleaseAllBundles();
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(loader.IsLoaded, "在途加载应正常完成并交出包体");
+            Assert.IsFalse(loader.IsUnloaded, "加载完成不得复活一个已卸载的加载器");
+
+            Assert.AreEqual(1, package.ForceUnloadUnused(), "引用归零后仍应被强制清理回收");
+            Assert.AreEqual(1, m_Engine.UnloadBundleCount);
+        }
+
         // 回归（独立审查 P1）：异步实例化必须可被调度器驱动，否则 await 与协程永不完成。
         [Test]
         public void InstantiateAsync_CompletesThroughOperationSystem()

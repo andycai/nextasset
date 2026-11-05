@@ -32,6 +32,12 @@ namespace NextAsset.Loading
 
         public bool IsLoaded { get; internal set; }
 
+        /// <summary>
+        /// 在途包加载操作数：大于零时包体尚未交给加载器，此时卸载只会让加载完成后再把加载器复活，
+        /// 因此回收路径必须先跳过本包。
+        /// </summary>
+        public int InFlightLoads { get; private set; }
+
         public bool IsFailed { get; internal set; }
 
         public bool IsUnloaded { get; internal set; }
@@ -58,6 +64,19 @@ namespace NextAsset.Loading
 
         /// <summary>等待本包加载完成的回调；为空表示没有在途加载。</summary>
         internal List<Action<BundleLoader, string>> Waiting { get; set; }
+
+        internal void AddInFlightLoad()
+        {
+            InFlightLoads++;
+        }
+
+        internal void RemoveInFlightLoad()
+        {
+            if (InFlightLoads > 0)
+            {
+                InFlightLoads--;
+            }
+        }
 
         internal void AddProvider(ProviderBase provider)
         {
