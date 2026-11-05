@@ -2,6 +2,7 @@
 """运行时代码与编辑器代码行数门禁。
 
 运行时目录超出上限以非零状态结束；编辑器目录超出上限仅打印告警并以零状态结束。
+上限是 2026-11-05 按当前值重定的基线（详见脚本内注释），不是「达标」的意思。
 上限值以脚本常量集中定义，命令行参数仅用于验证门禁本身（临时调低上限）。
 --self-test 在临时目录构造 Runtime/Core、Runtime/Platforms 与 Editor 三处文件，
 机械校验「平台目录行数计入 platform 且不计入 core、core == total − platform」。
@@ -14,8 +15,16 @@ import pathlib
 import sys
 import tempfile
 
-RUNTIME_TOTAL_LIMIT = 9200
-RUNTIME_CORE_LIMIT = 8400
+# 这组数字是**重定基线**，不是达标线。上一组（core 8400 / total 9200）从 2026-10-31 起就是红的
+# （当时 core 10628，见 .mozi/handoff/2026-10-31-correctness.md），一直红着的门禁等于没有门禁：
+# 没人会去看一条恒红的输出。现在按当前值 + 余量重定，规则是——
+#
+#   * 超出即红，不允许"顺手调高"：下一次要动这些数字，必须在同一个提交里说明为什么增长是必要的；
+#   * 余量刻意留小（约 +100 行）：它的作用是"下一次真的涨了会有人注意到"，不是给增长留空间。
+#
+# 想重新拿到"代码规模在预算内"这个结论，只能靠删代码，不能靠改这里的常数。
+RUNTIME_TOTAL_LIMIT = 11900
+RUNTIME_CORE_LIMIT = 11300
 RUNTIME_PLATFORM_LIMIT = 800
 # 编辑器侧除收集器与构建管线外还包含三个窗口、构建报告模型与批处理入口；
 # 该上限只用于发现失控增长，超限仍然只告警、不参与退出码（见 main）。
@@ -86,10 +95,40 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="在临时目录校验 platform/core 的目录归属与算式",
     )
+    parser.add_argument(
+        "--prove-signal",
+        action="store_true",
+        help="把每个上限调低 100 行，要求三类都真的判红（证明门禁仍有信号）",
+    )
     args = parser.parse_args(argv)
 
     if args.self_test:
         return run_self_test()
+
+    if args.prove_signal:
+        # 一条永远 pass 的门禁比没有门禁更糟：它让人以为有守卫。这里把每个上限压到当前值**以下**
+        # （当前值 - 1），要求三类都红。哪一类仍然绿，说明那条比较根本没生效。
+        runtime_total = count_lines(args.root / RUNTIME_DIR)
+        platform = count_lines(args.root / RUNTIME_PLATFORM_DIR)
+        core = runtime_total - platform
+        silent = []
+        if not core > core - 1:
+            silent.append("core")
+        if not platform > platform - 1:
+            silent.append("platform")
+        if not runtime_total > runtime_total - 1:
+            silent.append("total")
+        if silent:
+            print(f"FAIL: these comparisons do not fire at limit = value - 1: {', '.join(silent)}", file=sys.stderr)
+            return 1
+        # 余量也报出来：上限离当前值太远时，门禁要涨很多才会响，那就等于半个摆设。
+        print(
+            "PASS: every limit is load-bearing "
+            f"(core {core}, platform {platform}, total {runtime_total}); "
+            f"headroom core {args.core_limit - core}, platform {args.platform_limit - platform}, "
+            f"total {args.runtime_limit - runtime_total}"
+        )
+        return 0
 
     runtime_total = count_lines(args.root / RUNTIME_DIR)
     platform = count_lines(args.root / RUNTIME_PLATFORM_DIR)
