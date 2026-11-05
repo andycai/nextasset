@@ -514,7 +514,13 @@ namespace NextAsset.Loading
             Cache.ReleaseAll();
         }
 
-        /// <summary>同一复用键只创建一个提供者：第二个句柄共享它，不重复调用引擎加载接口。</summary>
+        /// <summary>
+        /// 同一复用键只创建一个提供者：第二个句柄共享它，不重复调用引擎加载接口。
+        /// 复用判据是「未销毁且未失败」：失败是提供者的终态，但引擎侧失败往往是可恢复的，
+        /// 重试同一复用键必须重新发起加载，不能把旧失败结论回填给新句柄。
+        /// 不用「IsFailed && Handles.Count == 0」：ReleaseHandle 在最后一个句柄释放时已把提供者置为已销毁，
+        /// 那种情况本来就命中未销毁判据重建成新提供者，写成那样等于死代码。
+        /// </summary>
         private void Attach(string shareKey, Func<ProviderBase> factory, HandleBase handle)
         {
             if (m_Destroyed)
@@ -522,7 +528,9 @@ namespace NextAsset.Loading
                 handle.Invalidate("资源包已销毁");
                 return;
             }
-            if (m_ProvidersByKey.TryGetValue(shareKey, out ProviderBase existing) && !existing.IsDestroyed)
+            if (m_ProvidersByKey.TryGetValue(shareKey, out ProviderBase existing)
+                && !existing.IsDestroyed
+                && !existing.IsFailed)
             {
                 existing.AttachHandle(handle);
                 return;

@@ -117,6 +117,44 @@ namespace NextAsset.Loading.Tests
             Assert.AreEqual(1, m_Engine.UnloadBundleCount, "卸载必须调用引擎释放本机包体");
         }
 
+        // NA-4：旧失败句柄尚未释放时重试同地址，不得把可恢复失败固化成永久失败。
+        // 复用判据是「未销毁且未失败」：引擎侧失败可恢复，重试必须重新发起加载；
+        // 旧失败句柄保持失败终态，它的提供者随句柄释放一起回收，不会变成孤儿。
+        [Test]
+        public void FailedProvider_IsNotReusedByRetryWithoutReleasingOldHandle()
+        {
+            ResourcePackage package = CreatePackage();
+            m_Engine.FailAsset = true;
+            AssetHandle first = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(first.IsFailed, "引擎加载失败时本次加载应失败");
+            string firstError = first.Error;
+
+            // 引擎恢复可用后重试同一寻址键：不释放旧句柄。
+            m_Engine.FailAsset = false;
+            AssetHandle second = package.LoadAssetAsync("ui/button", null, 100);
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(second.IsSucceeded, "重试被旧失败提供者连累了：" + second.Error);
+            Assert.IsTrue(first.IsFailed, "旧失败句柄必须保持失败终态");
+            Assert.AreEqual(firstError, first.Error, "旧失败句柄的错误描述不得被改写");
+            Assert.AreEqual(1, package.ProviderCount, "重建时旧提供者必须从包的提供者表里摘掉");
+
+            // 旧provider不得变成孤儿：旧句柄释放后与新句柄一起回收，包内提供者与加载器引用都归零。
+            first.Release();
+            LoadingTestKit.Pump(package);
+            Assert.AreEqual(1, package.ProviderCount);
+            second.Release();
+            LoadingTestKit.Pump(package);
+            Assert.AreEqual(0, package.ProviderCount, "旧失败提供者不得孤儿化留在表里");
+            BundleLoader loader = FindLoader(package, "core.bundle");
+            Assert.AreEqual(0, loader.ProviderCount, "加载器引用必须归零");
+
+            m_Now += 31.0;
+            LoadingTestKit.Pump(package);
+            Assert.IsTrue(loader.IsUnloaded, "引用归零后加载器应能正常回收");
+            Assert.AreEqual(1, m_Engine.UnloadBundleCount);
+        }
+
         // NA-2：最后一个句柄在包加载途中释放时，加载器不得被回收——包创建请求还在飞，
         // 卸载只能清托管标志，而加载完成会把 IsUnloaded 复位并重新挂上包体，等于复活已卸载的加载器。
         [Test]
