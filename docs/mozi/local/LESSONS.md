@@ -21,6 +21,8 @@
 
 - [2026-10-29｜缺陷] **本轮新增的测试文件不进 csproj 时 `dotnet build` 是假绿：** 新建的测试源码未被 Unity 重新生成进 `NextAsset.*.csproj`，`dotnet build` 因根本没编译它而报 0 error，差点把编译错误当成已通过 -> 新增/改名 C# 文件后先跑一次 Unity 批处理让它重新生成 csproj（或 `grep -c <文件名> <对应>.csproj` 非 0），`dotnet build` 只在文件已入库时才算判据 ｜ 执行者: check
 
+- [2026-11-06｜命令失败] **同一批 CS0246 会在 LSP 里反复回魂，判据必须是 csproj + 编译器：** 新文件进 csproj 后 Unity/dotnet 均 0 error，LSP 仍对「新建文件」与「引用新文件的旧文件」持续报 CS0246（本次同一现象重复了 6 轮，每轮都要重新取证）-> 判定顺序固定为：`python3 Tools/ci/check_csproj_sync.py`（文件是否入工程）→ `dotnet build <csproj>` 的 error 数 → Unity 日志的 `error CS`；三者一致即结论，`lens_diagnostics` 的 CS0246 在此状态下不构成 finding，不要去改代码 ｜ 执行者: check
+
 ## 什么时候写
 
 - 同一类错误在本项目出现第二次；一次性笔误与 3 个月内不会再遇到的事件不写，当场改正即可。
