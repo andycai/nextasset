@@ -87,8 +87,13 @@ namespace NextAsset.BuildToolchain.Tests
 
             byte[] runtimeBytes = ManifestSerializer.ToBytes(manifest);
             string runtimeText = Encoding.UTF8.GetString(runtimeBytes);
-            Assert.IsFalse(runtimeText.Contains("Assets/A/a.png"), "真机清单不得包含资源工程路径");
-            Assert.IsFalse(runtimeText.Contains("Assets/"), "真机清单不得包含工程路径前缀");
+            // 契约（v3+，实测）：真机清单的包内加载键就是小写工程路径——清单确实携带工程路径，
+            // 只是小写化，而不是文件名。这里正向断言事实，不用「不含某串」的反向断言：
+            // 原来按大写比对 "Assets/" 永远成立，等于没有守卫。
+            Assert.IsTrue(manifest.TryGetAsset(assetAddress, out AssetEntry runtimeEntry));
+            Assert.AreEqual("assets/a/a.png", runtimeEntry.AssetPath, "真机清单的包内加载键必须是小写工程路径");
+            Assert.AreEqual("a.png", runtimeEntry.AssetName, "资源名才是文件名");
+            StringAssert.Contains("assets/a/a.png", runtimeText);
         }
 
         // AC-11 / REQ-12：未修改资源时复用缓存，修改后重建且内容反映修改。

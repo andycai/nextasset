@@ -142,7 +142,10 @@ namespace NextAsset.Editor.Build
     /// </summary>
     public static class ManifestWriter
     {
-        /// <summary>由收集结果与包体产物构造真机清单；不含资源工程路径。</summary>
+        /// <summary>
+        /// 由收集结果与包体产物构造真机清单；资源条目的包内加载键是小写工程路径（与 AssetBundle
+        /// 内部资源键同口径），条目里的资源名是文件名而非路径。路径不以原名出现，但工程路径本身是被写进去的。
+        /// </summary>
         public static PackageManifest BuildManifest(
             CollectResult collect,
             BuildOutput build,
@@ -164,8 +167,9 @@ namespace NextAsset.Editor.Build
         }
 
         /// <summary>
-        /// 编辑器模拟清单：包划分与依赖关系同真机清单一致，但场景条目的包内加载名保留工程路径，
-        /// 因为本机场景加载接口接受工程路径而不是包内文件名。真机清单不得携带工程路径。
+        /// 编辑器模拟清单：包划分与依赖关系同真机清单一致，但场景条目的包内加载名保留工程路径原名，
+        /// 因为本机场景加载接口接受工程路径而不是包内文件名；真机清单的场景包内加载键同样来自工程路径，
+        /// 只是统一小写化（见 <see cref="GetLoadKey"/>）。两者都不写资源文件名作为加载键。
         /// </summary>
         public static PackageManifest BuildEditorSimulationManifest(
             CollectResult collect,
