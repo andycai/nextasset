@@ -195,6 +195,24 @@ namespace NextAsset.Editor.Build
             return dependencyDatabase;
         }
 
+        /// <summary>
+        /// 以当前设置为模版复制一份、只换包名，供多包构建使用。
+        /// 输出目录留空时保持留空，让每包按自己的包名推导路径；显式指定了输出目录时
+        /// 追加包名子目录，否则多个包会写进同一个目录互相覆盖。
+        /// </summary>
+        public BuildSettings CloneForPackage(string packageName)
+        {
+            BuildSettings clone = Instantiate(this);
+            clone.name = name + "_" + packageName;
+            clone.PackageName = packageName;
+            if (!string.IsNullOrEmpty(m_OutputDirectory))
+            {
+                clone.OutputDirectory = m_OutputDirectory.TrimEnd('/', '\\') + "/" + packageName;
+            }
+
+            return clone;
+        }
+
         /// <summary>按当前字段组合一次构建的输入参数。</summary>
         public BuildParameters CreateParameters()
         {

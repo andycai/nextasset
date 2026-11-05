@@ -210,6 +210,11 @@ namespace NextAsset.Editor
                         RunBuild();
                     }
 
+                    if (GUILayout.Button("构建全部包", GUILayout.Height(28f)))
+                    {
+                        RunBuildAll();
+                    }
+
                     if (GUILayout.Button("收集预览", GUILayout.Height(28f)))
                     {
                         RunPreview();
@@ -380,6 +385,66 @@ namespace NextAsset.Editor
             {
                 m_Result = BuildResult.Fail("构建异常: " + exception.Message);
                 m_Log.Add(m_Result.ErrorMessage);
+            }
+            finally
+            {
+                m_Busy = false;
+                EditorUtility.ClearProgressBar();
+                AssetDatabase.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// 构建收集配置里的每一个启用包。逐个点构建容易漏包，漏包在线上就是缺资源；
+        /// 这里一次跑完，任何一个包失败都不阻断后续包，并在日志里逐包列出结果。
+        /// </summary>
+        private void RunBuildAll()
+        {
+            string pipelineName = m_Settings.PipelineName;
+            IReadOnlyList<CollectorPackage> packages = m_Settings.CollectorConfig.Packages;
+            if (!EditorUtility.DisplayDialog(
+                    "NextAsset 构建全部包",
+                    "管线: " + pipelineName + "\n收集包: " + packages.Count + " \n\n开始构建？",
+                    "开始",
+                    "取消"))
+            {
+                return;
+            }
+
+            m_Busy = true;
+            m_Result = null;
+            m_Log.Clear();
+            var progress = new WindowBuildProgress(this);
+            int succeeded = 0;
+            var failures = new List<string>();
+            try
+            {
+                List<BuildResult> results = BuildRunner.RunAll(m_Settings, pipelineName, progress);
+                for (int i = 0; i < results.Count; i++)
+                {
+                    BuildResult result = results[i];
+                    string packageName = result.Manifest != null ? result.Manifest.PackageName : "?";
+                    if (result.Success)
+                    {
+                        succeeded++;
+                        m_Log.Add(packageName + ": 成功 → " + result.OutputDirectory);
+                        if (m_Result == null)
+                        {
+                            m_Result = result;
+                        }
+                    }
+                    else
+                    {
+                        failures.Add(packageName);
+                        m_Log.Add(packageName + ": 失败 → " + result.ErrorMessage);
+                    }
+                }
+
+                m_Log.Add("全部包构建完成: " + succeeded + " 成功 / " + failures.Count + " 失败");
+            }
+            catch (Exception exception)
+            {
+                m_Log.Add("构建异常: " + exception.Message);
             }
             finally
             {

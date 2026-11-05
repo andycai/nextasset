@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using NextAsset.Editor.Collector;
 using NextAsset.Manifest;
 
 namespace NextAsset.Editor.Build
@@ -74,6 +75,57 @@ namespace NextAsset.Editor.Build
             {
                 return BuildResult.Fail("构建异常: " + exception.Message);
             }
+        }
+
+        /// <summary>
+        /// 构建配置里的每一个收集包（包名即运行期包名，各自独立产物）。
+        /// 多包工程逐个点构建容易漏包，而漏包的后果是线上缺资源；这里一次跑完并逐包报告结果。
+        /// 包与包之间不共享清单与产物目录，因此一次失败不会影响已成功的包。
+        /// </summary>
+        public static List<BuildResult> RunAll(
+            BuildSettings settings,
+            string pipelineName,
+            IBuildProgress progress = null)
+        {
+            var results = new List<BuildResult>();
+            if (settings == null)
+            {
+                results.Add(BuildResult.Fail("构建设置为空"));
+                return results;
+            }
+
+            if (settings.CollectorConfig == null)
+            {
+                results.Add(BuildResult.Fail("未选择收集配置（CollectorConfig）"));
+                return results;
+            }
+
+            IReadOnlyList<CollectorPackage> packages = settings.CollectorConfig.Packages;
+            for (int i = 0; i < packages.Count; i++)
+            {
+                CollectorPackage package = packages[i];
+                if (package == null || !package.Enabled || string.IsNullOrEmpty(package.Name))
+                {
+                    continue;
+                }
+
+                // 每个包按自己的包名重算参数：输出目录留空时由包名推导，不会写到同一个目录。
+                BuildSettings perPackage = settings;
+                if (!string.Equals(package.Name, settings.PackageName, StringComparison.Ordinal))
+                {
+                    perPackage = settings.CloneForPackage(package.Name);
+                }
+
+                BuildResult result = Run(perPackage.CreateParameters(), pipelineName, progress);
+                results.Add(result);
+            }
+
+            if (results.Count == 0)
+            {
+                results.Add(BuildResult.Fail("收集配置里没有启用的收集包"));
+            }
+
+            return results;
         }
 
         /// <summary>清理包根目录（含中间产物与全部版本）、内置只读根与模拟清单缓存；返回被删除的工程相对路径。</summary>
