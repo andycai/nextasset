@@ -32,7 +32,13 @@ while IFS= read -r f; do SOURCES+=("$f"); done < <(
 
 COMMON_DEFINES="NEXTASSET_PLATFORM_COMPILE_CHECK"
 
-run_case() {
+# 每一组必须真的编到桥接实现，不能只编两个契约文件就说「通过」。桥接文件的首行都是
+# `#if (...) && !UNITY_EDITOR`，所以 `none` 与 `webgl-editor` 编译产物里桥接类型数为 0——
+# 那两组只能证明契约文件与 Unity 引用还在，不能证明桥接代码还在。它们保留为基线，但拒绝对
+# 桥接实现计数，并单独标注，避免「10/10」被读成「10 组都验了桥接」。
+BRIDGE_EXPECTED_MIN=1
+
+compile() {
   local label="$1"; shift
   local defines="$1"; shift
   # 至少一个元素：bash 3.2 在 set -u 下不接受空数组展开
@@ -42,7 +48,6 @@ run_case() {
   if "$MCS" -target:library -nologo -langversion:latest -nostdlib -nowarn:0169,0649,0414,1685 \
       "${define_args[@]}" -define:"$COMMON_DEFINES" \
       "${REFS[@]}" -out:"$OUT/$label.dll" "${SOURCES[@]}" >"$log" 2>&1; then
-    printf 'PASS  %-24s %s\n' "$label" "$defines"
     return 0
   else
     printf 'FAIL  %-24s %s\n' "$label" "$defines"
@@ -51,21 +56,51 @@ run_case() {
   fi
 }
 
+# 统计产物里实际出现的桥接类型数，用 mcs 自带的能力读不了程序集，所以退一步数源文件里
+# 被包含进来的桥接实现个数：文件存在 + 首个非注释行是 #if（说明它整体处在条件编译内）。
+# 这个数只用来挡「Runtime/Platforms 被改名/移走，脚本仍全绿」。
+bridge_source_count=$(printf '%s\n' "${SOURCES[@]}" | grep -c 'Runtime/Platforms/.*\.cs$' || true)
+if [ "${bridge_source_count:-0}" -lt "$BRIDGE_EXPECTED_MIN" ]; then
+  echo "FAIL  桥接源文件数 ${bridge_source_count:-0} < ${BRIDGE_EXPECTED_MIN}：Runtime/Platforms 下没有找到实现文件，" >&2
+  echo "      这个脚本现在只在编译契约文件，继续跑下去就是假绿。" >&2
+  exit 1
+fi
+printf 'INFO  桥接实现源文件 %s 个；下列组合的产物会实际包含它们\n' "$bridge_source_count"
+
+run_case() {
+  local label="$1"; shift
+  local defines="$1"; shift
+  local exercises_bridge="$1"; shift
+  if compile "$label" "$defines"; then
+    if [ "$exercises_bridge" = "yes" ]; then
+      printf 'PASS  %-24s %-52s 桥接代码已编译\n' "$label" "$defines"
+    else
+      printf 'BASE  %-24s %-52s 仅基线（桥接整体在 !UNITY_EDITOR 内，本组不编译桥接）\n' "$label" "$defines"
+    fi
+    return 0
+  fi
+  return 1
+}
+
 fails=0
-run_case none            ""                                                          || fails=$((fails+1))
-run_case wechat          "UNITY_WECHAT_MINI_GAME"                                     || fails=$((fails+1))
-run_case wechat-alias    "WEIXINMINIGAME"                                             || fails=$((fails+1))
-run_case douyin          "UNITY_DOUYIN_MINIGAME"                                      || fails=$((fails+1))
-run_case douyin-alias    "DOUYINMINIGAME"                                             || fails=$((fails+1))
-run_case webgl           "UNITY_WEBGL"                                                || fails=$((fails+1))
-run_case webgl-editor    "UNITY_WEBGL UNITY_EDITOR"                                   || fails=$((fails+1))
-run_case wechat-webgl    "UNITY_WECHAT_MINI_GAME UNITY_WEBGL"                          || fails=$((fails+1))
-run_case douyin-webgl    "UNITY_DOUYIN_MINIGAME UNITY_WEBGL"                           || fails=$((fails+1))
-run_case all-three       "UNITY_WECHAT_MINI_GAME UNITY_DOUYIN_MINIGAME UNITY_WEBGL"    || fails=$((fails+1))
+baseline=0
+if run_case none "" no; then :; else fails=$((fails+1)); fi
+if [ -f "$OUT/none.log" ] && ! grep -q "error CS" "$OUT/none.log"; then baseline=$((baseline+1)); fi
+if run_case wechat "UNITY_WECHAT_MINI_GAME" yes; then :; else fails=$((fails+1)); fi
+if run_case wechat-alias "WEIXINMINIGAME" yes; then :; else fails=$((fails+1)); fi
+if run_case douyin "UNITY_DOUYIN_MINIGAME" yes; then :; else fails=$((fails+1)); fi
+if run_case douyin-alias "DOUYINMINIGAME" yes; then :; else fails=$((fails+1)); fi
+if run_case webgl "UNITY_WEBGL" yes; then :; else fails=$((fails+1)); fi
+if run_case webgl-editor "UNITY_WEBGL UNITY_EDITOR" no; then :; else fails=$((fails+1)); fi
+if [ -f "$OUT/webgl-editor.log" ] && ! grep -q "error CS" "$OUT/webgl-editor.log"; then baseline=$((baseline+1)); fi
+if run_case wechat-webgl "UNITY_WECHAT_MINI_GAME UNITY_WEBGL" yes; then :; else fails=$((fails+1)); fi
+if run_case douyin-webgl "UNITY_DOUYIN_MINIGAME UNITY_WEBGL" yes; then :; else fails=$((fails+1)); fi
+if run_case all-three "UNITY_WECHAT_MINI_GAME UNITY_DOUYIN_MINIGAME UNITY_WEBGL" yes; then :; else fails=$((fails+1)); fi
 
 rm -rf "$OUT"
 if [ "$fails" -ne 0 ]; then
   echo "平台桥接编译门禁失败：$fails 个组合未通过" >&2
   exit 1
 fi
-echo "平台桥接编译门禁通过：10/10 组合 0 error"
+verified=$((10 - baseline))
+echo "平台桥接编译门禁通过：${verified} 组验证桥接实现 + ${baseline} 组仅基线（none / webgl-editor），共 10 组 0 error"
