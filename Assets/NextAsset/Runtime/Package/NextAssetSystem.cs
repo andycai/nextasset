@@ -31,6 +31,24 @@ namespace NextAsset.Loading
         public static int PackageCount => s_Packages.Count;
 
         /// <summary>
+        /// 已注册包名的快照（编辑器工具与调试器用）。返回新列表，调用者可自由遍历；
+        /// 不暴露内部字典，避免外部代码改到注册表。
+        /// </summary>
+        public static IReadOnlyList<string> RegisteredPackageNames
+        {
+            get
+            {
+                var names = new List<string>(s_Packages.Count);
+                foreach (KeyValuePair<string, ResourcePackage> pair in s_Packages)
+                {
+                    names.Add(pair.Key);
+                }
+
+                return names;
+            }
+        }
+
+        /// <summary>
         /// 自动驱动是否已挂上：为真时宿主不需要再自己调 <see cref="Tick"/>。
         /// </summary>
         public static bool IsAutoDriveActive => s_AutoDriveActive;
