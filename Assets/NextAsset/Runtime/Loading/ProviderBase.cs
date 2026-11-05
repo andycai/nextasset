@@ -427,7 +427,17 @@ namespace NextAsset.Loading
             }
         }
 
-        internal override void UnloadScene() => ReleaseSceneRequest();
+        internal override void UnloadScene()
+        {
+            // 同一场景地址的多个句柄共享本提供者：还有别的句柄在用时不得卸载场景，
+            // 否则幸存句柄会停在「状态有效、场景已卸载」的矛盾态。最后一个句柄走 OnDestroy。
+            if (Handles.Count > 1)
+            {
+                return;
+            }
+
+            ReleaseSceneRequest();
+        }
 
         protected override void OnDestroy() => ReleaseSceneRequest();
 
