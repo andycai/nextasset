@@ -81,6 +81,13 @@ namespace NextAsset.Editor.Build
             return new BundleWriteResult(artifacts, manifest.GetAllAssetBundles());
         }
 
+        /// <summary>
+        /// 构建选项。交付文件名由内容哈希派生（见 <see cref="BundleArtifactFinalizer"/>），所以包体字节必须与
+        /// 机器和缓存状态无关。这里不写确定性选项：本版本没有 <c>DeterministicBundle</c> 这个枚举值，
+        /// 而 <c>DeterministicAssetBundle</c> 已标废弃（注释写明「Unity 5.0 引入的构建系统里始终开启」），
+        /// 写上去只多一条 CS0618 警告。实测同输入两次强制重建字节已相等，回归由 BundleDeterminismTests 盯，
+        /// 跨机器与清缓存重建本机无法验证，属于已知限制。
+        /// </summary>
         private static BuildAssetBundleOptions ToOptions(EBundleCompression compression, bool forceRebuild)
         {
             BuildAssetBundleOptions options;
