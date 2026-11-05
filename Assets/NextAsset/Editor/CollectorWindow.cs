@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NextAsset.Editor.Build;
 using NextAsset.Editor.Collector;
 using UnityEditor;
@@ -24,11 +25,17 @@ namespace NextAsset.Editor
         private readonly List<bool> m_Expanded = new List<bool>();
         private readonly Dictionary<CollectGroup, string> m_IgnoreText = new Dictionary<CollectGroup, string>();
         private readonly Dictionary<CollectGroup, string> m_TagsText = new Dictionary<CollectGroup, string>();
+        private readonly VirtualListState m_PreviewBundleList = new VirtualListState(150f);
+        private readonly VirtualListState m_PreviewAssetList = new VirtualListState(220f);
+        private readonly CollectorPreviewModel m_PreviewModel = new CollectorPreviewModel();
         private Vector2 m_Scroll;
         private int m_PackageIndex;
         private CollectorConfig m_Config;
         private CollectResult m_Preview;
         private string m_Status = string.Empty;
+        private string m_PreviewSearch = string.Empty;
+        private string m_PreviewSearchApplied = null;
+        private int m_PreviewBundleIndex;
 
         private void OnEnable()
         {
@@ -352,6 +359,24 @@ namespace NextAsset.Editor
                 }
             }
 
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("自检修复"))
+                {
+                    RepairConfig(config);
+                }
+
+                if (GUILayout.Button("导出…"))
+                {
+                    ExportConfig(config);
+                }
+
+                if (GUILayout.Button("导入…"))
+                {
+                    ImportConfig();
+                }
+            }
+
             BuildSettings settings = BuildSettingsUtility.Find();
             if (settings != null && settings.CollectorConfig != null)
             {
@@ -359,6 +384,83 @@ namespace NextAsset.Editor
             }
         }
 
+        /// <summary>自检并修复确定错误（重名、越界枚举值等），改动只写内存，需点「保存」才落盘。</summary>
+        private void RepairConfig(CollectorConfig config)
+        {
+            List<CollectorConfigFile.Issue> issues = CollectorConfigFile.Repair(config);
+            if (issues.Count == 0)
+            {
+                m_Status = "自检通过：没有发现确定错误";
+                return;
+            }
+
+            int fixedCount = 0;
+            for (int i = 0; i < issues.Count; i++)
+            {
+                if (issues[i].Fixed)
+                {
+                    fixedCount++;
+                }
+
+                m_Status += (m_Status.Length > 0 ? "\n" : string.Empty) + issues[i].Location + ": " + issues[i].Message;
+            }
+
+            m_Status = "自检发现 " + issues.Count + " 项，已自动修复 " + fixedCount + " 项（需手动保存）\n" + m_Status;
+            EditorUtility.SetDirty(config);
+        }
+
+        private void ExportConfig(CollectorConfig config)
+        {
+            string path = EditorUtility.SaveFilePanel(
+                "导出收集配置", BuildPaths.ProjectRoot, config.name + ".collector.json", "json");
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            try
+            {
+                File.WriteAllText(path, CollectorConfigFile.Export(config));
+                m_Status = "已导出 " + path;
+            }
+            catch (Exception exception)
+            {
+                m_Status = "导出失败: " + exception.Message;
+            }
+        }
+
+        private void ImportConfig()
+        {
+            string path = EditorUtility.OpenFilePanel("导入收集配置", BuildPaths.ProjectRoot, "json");
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            CollectorConfig imported = CollectorConfigFile.Import(File.ReadAllText(path), out string error);
+            if (imported == null)
+            {
+                m_Status = "导入失败: " + error;
+                return;
+            }
+
+            string assetPath = AssetDatabase.GenerateUniqueAssetPath(
+                "Assets/ImportedCollectorConfig.asset");
+            AssetDatabase.CreateAsset(imported, assetPath);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            m_Config = imported;
+            m_Preview = null;
+            RefreshConfigs();
+            m_Status = "已导入 " + assetPath;
+            EditorGUIUtility.PingObject(imported);
+        }
+
+        /// <summary>
+        /// 收集预览：顶层是包列表，选中一个包就展开它的资源级明细。
+        /// 只给「N 个包 / M 个资源」的计数无法定位问题，所以每个资源都能看到寻址键、
+        /// 依赖数、标签与共享情况；列表按可视区渲染，行数再多也不截断。
+        /// </summary>
         private void DrawPreview()
         {
             if (m_Preview == null)
@@ -370,26 +472,116 @@ namespace NextAsset.Editor
             if (!m_Preview.Success)
             {
                 EditorGUILayout.HelpBox("收集失败: " + m_Preview.ErrorMessage, MessageType.Error);
+                DrawPreviewFailures();
                 return;
             }
 
             EditorGUILayout.LabelField(
                 "资源 " + m_Preview.Assets.Count
                 + " / 包 " + m_Preview.Bundles.Count
-                + " / 范围外依赖 " + m_Preview.OutOfScopeAssets.Count);
-            int shown = Mathf.Min(m_Preview.Bundles.Count, 60);
-            for (int i = 0; i < shown; i++)
+                + " / 范围外依赖 " + m_Preview.OutOfScopeAssets.Count
+                + " / 共享资源 " + m_Preview.SharedAssets.Count);
+
+            using (new EditorGUILayout.HorizontalScope())
             {
-                CollectedBundle bundle = m_Preview.Bundles[i];
-                string tags = bundle.Tags.Length > 0 ? "  [" + string.Join(",", bundle.Tags) + "]" : string.Empty;
-                EditorGUILayout.LabelField(
-                    "  " + bundle.BundleName + "（" + bundle.AssetPaths.Count + " 个资源）" + tags, EditorStyles.miniLabel);
+                m_PreviewSearch = EditorGUILayout.TextField("筛选", m_PreviewSearch ?? string.Empty);
+                if (GUILayout.Button("清空", GUILayout.Width(48f)))
+                {
+                    m_PreviewSearch = string.Empty;
+                }
             }
 
-            if (m_Preview.Bundles.Count > shown)
+            RebuildPreviewFilter();
+
+            EditorGUILayout.LabelField(
+                "包（" + m_PreviewModel.VisibleBundles.Count + "/" + m_Preview.Bundles.Count + "）", EditorStyles.miniBoldLabel);
+            m_PreviewBundleList.Draw(m_PreviewModel.VisibleBundles.Count, DrawPreviewBundleRow);
+            if (m_PreviewModel.VisibleBundles.Count == 0)
             {
-                EditorGuiKit.Hint("… 另有 " + (m_Preview.Bundles.Count - shown) + " 个包未显示");
+                EditorGuiKit.Hint("没有匹配的包。");
+                return;
             }
+
+            CollectedBundle selected = m_PreviewModel.SelectedBundle;
+            EditorGUILayout.LabelField(
+                "资源明细：" + selected.BundleName + "（" + m_PreviewModel.VisibleAssets.Count + "）", EditorStyles.miniBoldLabel);
+            DrawPreviewAssetHeader();
+            m_PreviewAssetList.Draw(m_PreviewModel.VisibleAssets.Count, DrawPreviewAssetRow);
+        }
+
+        private void DrawPreviewBundleRow(int index, Rect row)
+        {
+            int bundleIndex = m_PreviewModel.VisibleBundles[index];
+            CollectedBundle bundle = m_Preview.Bundles[bundleIndex];
+            string tags = bundle.Tags.Length > 0 ? "  [" + string.Join(",", bundle.Tags) + "]" : string.Empty;
+            string label = bundle.BundleName + "（" + bundle.AssetPaths.Count + " 个资源）" + tags;
+            bool selected = index == m_PreviewModel.VisibleBundleIndex;
+            if (selected)
+            {
+                EditorGUI.DrawRect(row, new Color(0.24f, 0.49f, 0.9f, 0.28f));
+            }
+
+            if (GUI.Button(row, label, EditorStyles.label))
+            {
+                m_PreviewModel.SelectVisibleBundle(index);
+                m_PreviewAssetList.ResetScroll();
+            }
+        }
+
+        private void DrawPreviewAssetHeader()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("工程路径", EditorStyles.miniBoldLabel, GUILayout.Width(240f));
+                EditorGUILayout.LabelField("寻址键", EditorStyles.miniBoldLabel, GUILayout.Width(180f));
+                EditorGUILayout.LabelField("依赖", EditorStyles.miniBoldLabel, GUILayout.Width(40f));
+                EditorGUILayout.LabelField("标签 / 共享", EditorStyles.miniBoldLabel);
+            }
+        }
+
+        private void DrawPreviewAssetRow(int index, Rect row)
+        {
+            string path = m_PreviewModel.VisibleAssets[index];
+            m_Preview.AddressByPath.TryGetValue(path, out string address);
+            int dependencies = m_Preview.DependenciesByPath.TryGetValue(path, out string[] deps) && deps != null
+                ? deps.Length
+                : 0;
+            m_Preview.TagsByPath.TryGetValue(path, out string[] tags);
+            bool shared = m_Preview.SharedAssets.Contains(path);
+            string flags = (tags != null && tags.Length > 0 ? string.Join(",", tags) : string.Empty)
+                + (shared ? " 共享" : string.Empty);
+
+            VirtualListState.DrawRow(
+                row,
+                new[] { path, address ?? string.Empty, dependencies.ToString(), flags },
+                new[] { 240f, 180f, 40f });
+        }
+
+        /// <summary>收集失败时也要看到「哪些资源参与了循环」「哪些地址撞了」，否则错误信息只有一句话。</summary>
+        private void DrawPreviewFailures()
+        {
+            if (m_Preview.CyclicAssets.Count > 0)
+            {
+                EditorGUILayout.LabelField("循环依赖参与资源", EditorStyles.miniBoldLabel);
+                for (int i = 0; i < m_Preview.CyclicAssets.Count; i++)
+                {
+                    EditorGUILayout.LabelField("  " + m_Preview.CyclicAssets[i], EditorStyles.miniLabel);
+                }
+            }
+
+            if (m_Preview.ConflictingAddresses.Count > 0)
+            {
+                EditorGUILayout.LabelField("地址冲突", EditorStyles.miniBoldLabel);
+                for (int i = 0; i < m_Preview.ConflictingAddresses.Count; i++)
+                {
+                    EditorGUILayout.LabelField("  " + m_Preview.ConflictingAddresses[i], EditorStyles.miniLabel);
+                }
+            }
+        }
+
+        private void RebuildPreviewFilter()
+        {
+            m_PreviewModel.SetFilter(m_PreviewSearch);
         }
 
         private void RefreshConfigs()
@@ -459,6 +651,8 @@ namespace NextAsset.Editor
                 BuildSettings settings = BuildSettingsUtility.Find();
                 CollectorContext context = CollectorContextFactory.Create(settings, out _);
                 m_Preview = CollectorRunner.Run(config, context, package != null ? package.Name : null);
+                m_PreviewModel.Bind(m_Preview.Success ? m_Preview : null);
+                m_PreviewSearch = string.Empty;
                 m_Status = m_Preview.Success
                     ? "收集预览（选项同构建" + DescribeOptions(settings) + "）: "
                         + m_Preview.Bundles.Count + " 个包 / " + m_Preview.Assets.Count + " 个资源"
