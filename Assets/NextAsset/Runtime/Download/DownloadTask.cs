@@ -86,6 +86,12 @@ namespace NextAsset.Download
         private string m_PhysicalTempPath;
         private long m_StreamedBytes;
 
+        /// <summary>本次落盘请求向服务端请求的起始偏移；用于识别「区间被忽略」的响应。</summary>
+        private long m_RequestedOffset;
+
+        /// <summary>是否已因「区间被忽略」从零重下过一次：只重来一次，不无限重试。</summary>
+        private bool m_RangeRewound;
+
         public DownloadTask(
             DownloadRequest request,
             DownloadSettings settings,
@@ -363,6 +369,18 @@ namespace NextAsset.Download
                     return;
                 }
 
+                if (progress.Status == EDownloadBackendStatus.Failed)
+                {
+                    m_RequestId = null;
+                    if (TryRewindIgnoredRange(progress))
+                    {
+                        return;
+                    }
+
+                    HandleTransferFailure(progress.Error);
+                    return;
+                }
+
                 if (progress.Status == EDownloadBackendStatus.Completed)
                 {
                     m_RequestId = null;
@@ -453,6 +471,7 @@ namespace NextAsset.Download
                 m_StreamedBytes = startOffset;
             }
 
+            m_RequestedOffset = startOffset;
             if (((IStreamingDownloadBackend)m_Backend).TryStartToFile(
                     m_Request.Url, startOffset, m_PhysicalTempPath, out string requestId, out string error))
             {
@@ -472,6 +491,27 @@ namespace NextAsset.Download
             }
 
             return new FileInfo(m_PhysicalTempPath).Length;
+        }
+
+        /// <summary>
+        /// 识别并处置「区间被忽略」：这次失败报告服务端从 0 开始服务，而本次请求要的是更靠后的偏移，
+        /// 说明整份响应已经被追加到半成品之后，临时文件不可信。丢弃它并从零重下，只重来一次——
+        /// 再被忽略就按普通失败走重试与失败判定，不无限重来。
+        /// </summary>
+        private bool TryRewindIgnoredRange(DownloadBackendProgress progress)
+        {
+            if (m_RangeRewound || m_RequestedOffset <= 0 || progress.ServedFromOffset >= m_RequestedOffset)
+            {
+                return false;
+            }
+
+            m_RangeRewound = true;
+            m_StreamedBytes = 0L;
+            DeleteFileIfExists(TempPath);
+            m_Error = progress.Error;
+            m_NextStartTime = m_TimeProvider();
+            m_State = EDownloadTaskState.Waiting;
+            return true;
         }
 
         private void VerifyAndPersistStreamed()

@@ -44,13 +44,13 @@ namespace NextAsset.Download.Tests
             return data;
         }
 
-        private static DownloadSettings Settings()
+        private static DownloadSettings Settings(int maxRetries = 0)
         {
             return new DownloadSettings(
                 totalConcurrency: 1,
                 vipReservedSlots: 0,
                 maxStartsPerFrame: 1,
-                maxRetries: 0,
+                maxRetries: maxRetries,
                 backoffSeconds: new double[] { 0 });
         }
 
@@ -103,6 +103,46 @@ namespace NextAsset.Download.Tests
             Assert.IsFalse(File.Exists(Path.Combine(m_Root, "bundle-bad")), "校验失败不得落盘到目标位置");
         }
 
+        // NA-1：源站忽略区间请求（返回 200 全量）时，续传不得把整份响应追加在已落盘的半成品之后。
+        // 真机表现是大小校验失败后直接 Failed——Fail 不走重试，任何暂停或停滞后的续传在这类源站上必然失败。
+        [Test]
+        public void StreamingBackend_ServerIgnoresRange_RestartsFromZeroAndSucceeds()
+        {
+            byte[] content = Content(2048);
+            var writable = new SandboxFileAccess(m_Root, "pkg");
+            var backend = new RangeIgnoringBackend(content);
+            var request = new DownloadRequest(
+                "bundle-range", "bundle-range", "http://test/bundle-range",
+                DownloadHash.Compute(content), CRC32.Compute(content), content.Length);
+            var task = new DownloadTask(request, Settings(maxRetries: 1), backend, writable, () => 0.0);
+
+            Assert.IsTrue(task.StreamsToFile, "沙盒来源 + 流式后端应选择落盘路径");
+
+            task.StartTransfer();
+            for (int i = 0; i < 20 && !task.IsTerminal; i++)
+            {
+                task.Step();
+                if (task.CanStart(0.0))
+                {
+                    task.StartTransfer();
+                }
+            }
+
+            Assert.AreEqual(EDownloadTaskState.Succeeded, task.State, task.Error);
+            CollectionAssert.AreEqual(
+                content,
+                File.ReadAllBytes(Path.Combine(m_Root, "bundle-range")),
+                "落盘字节必须等于完整包体，不得把整份响应追加在半成品之后");
+            CollectionAssert.AreEqual(
+                new long[] { 0L, content.Length / 2, 0L },
+                backend.RequestedOffsets,
+                "区间被忽略后必须丢弃半成品、从零重下，且只重来一次");
+            CollectionAssert.AreEqual(
+                new bool[] { false, true, false },
+                backend.DestinationExisted,
+                "归零重下前必须由任务自己删掉半成品，不能靠后端覆盖");
+        }
+
         // 非流式后端（如平台来源）保持旧路径：任务标记为非流式。
         [Test]
         public void BufferedBackend_DoesNotUseStreamingPath()
@@ -116,6 +156,85 @@ namespace NextAsset.Download.Tests
             var task = new DownloadTask(request, Settings(), backend, writable);
 
             Assert.IsFalse(task.StreamsToFile, "不支持流式的后端应回落到内存路径");
+        }
+
+        /// <summary>
+        /// 源站忽略区间请求的流式替身：第一次请求只写半份后断线，其余请求都收到整份响应并被追加到文件末尾
+        /// （DownloadHandlerFile 的追加语义），并像真实后端一样报告「服务端从 0 开始服务」。
+        /// </summary>
+        private sealed class RangeIgnoringBackend : IStreamingDownloadBackend
+        {
+            private readonly byte[] m_Content;
+            private string m_Destination;
+            private int m_RequestIndex;
+
+            public RangeIgnoringBackend(byte[] content)
+            {
+                m_Content = content;
+            }
+
+            /// <summary>每次落盘请求的起始偏移，按调用顺序记录。</summary>
+            public readonly List<long> RequestedOffsets = new List<long>();
+
+            /// <summary>每次落盘请求开始时目标文件是否还存在：续传要追加，从零重下则要求任务已清掉半成品。</summary>
+            public readonly List<bool> DestinationExisted = new List<bool>();
+
+            public bool TryStart(string url, long startOffset, out string requestId, out string error)
+            {
+                requestId = null;
+                error = "该替身只支持落盘写入";
+                return false;
+            }
+
+            public bool TryStartToFile(string url, long startOffset, string destinationPath, out string requestId, out string error)
+            {
+                m_RequestIndex++;
+                m_Destination = destinationPath;
+                RequestedOffsets.Add(startOffset);
+                DestinationExisted.Add(File.Exists(destinationPath));
+
+                requestId = "range-" + m_RequestIndex;
+                error = string.Empty;
+                return true;
+            }
+
+            public bool TryQuery(string requestId, out DownloadBackendProgress progress, out string error)
+            {
+                error = string.Empty;
+                long requested = RequestedOffsets[RequestedOffsets.Count - 1];
+                if (requested == 0 && m_RequestIndex == 1)
+                {
+                    // 首次请求：写完半份后连接中断。
+                    int half = m_Content.Length / 2;
+                    Append(half);
+                    progress = DownloadBackendProgress.Failed(
+                        "模拟连接中断", 0L, m_Content.Length, Array.Empty<byte>(), half);
+                    return true;
+                }
+
+                // 其余请求一律收到整份响应：源站忽略 Range 头，把全量内容追加到文件末尾。
+                Append(m_Content.Length);
+                long length = new FileInfo(m_Destination).Length;
+                progress = requested > 0
+                    ? DownloadBackendProgress.Failed(
+                        "服务端忽略区间请求：HTTP 200，请求偏移 " + requested, 0L, m_Content.Length, Array.Empty<byte>(), length)
+                    : DownloadBackendProgress.Completed(Array.Empty<byte>(), 0L, m_Content.Length, length);
+                return true;
+            }
+
+            public bool TryCancel(string requestId, out string error)
+            {
+                error = string.Empty;
+                return true;
+            }
+
+            private void Append(int count)
+            {
+                using (var stream = new FileStream(m_Destination, FileMode.Append, System.IO.FileAccess.Write))
+                {
+                    stream.Write(m_Content, 0, count);
+                }
+            }
         }
 
         /// <summary>

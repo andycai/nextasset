@@ -177,8 +177,24 @@ namespace NextAsset.Download
 
             if (session.ToFile)
             {
+                // 追加语义只在服务端真的返回区间（206）时成立：忽略区间请求的源站返回 200 整文件，
+                // 而 DownloadHandlerFile 已经把它追加在已落盘偏移之后，这份临时文件不可信。
+                long responseCode = request.responseCode;
+                long downloaded = (long)request.downloadedBytes;
                 m_Sessions.Remove(requestId);
                 request.Dispose();
+                if (session.RequestedOffset > 0 && responseCode != 206)
+                {
+                    // 按「服务端从 0 开始服务」报失败：任务据此丢弃半成品并从零重下。
+                    progress = DownloadBackendProgress.Failed(
+                        "服务端忽略区间请求：HTTP " + responseCode + "，请求偏移 " + session.RequestedOffset,
+                        0L,
+                        downloaded,
+                        Array.Empty<byte>(),
+                        receivedBytes);
+                    return true;
+                }
+
                 progress = DownloadBackendProgress.Completed(
                     Array.Empty<byte>(), session.RequestedOffset, receivedBytes, receivedBytes);
                 return true;
