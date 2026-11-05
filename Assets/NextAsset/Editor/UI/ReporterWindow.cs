@@ -29,8 +29,15 @@ namespace NextAsset.Editor
             window.Repaint();
         }
 
-        private const int MaxAssetRows = 500;
         private static readonly string[] s_Views = { "概览", "资源包", "资源", "冗余" };
+
+        private readonly VirtualListState m_BundleList = new VirtualListState(320f);
+        private readonly VirtualListState m_AssetList = new VirtualListState(320f);
+        private readonly VirtualListState m_RedundancyList = new VirtualListState(240f);
+        private readonly List<int> m_BundleRows = new List<int>();
+        private readonly List<int> m_AssetRows = new List<int>();
+        private readonly List<int> m_RedundancyRows = new List<int>();
+        private string m_RowsSearchApplied = null;
 
         private BuildReport m_Report;
         private string m_ReportPath = string.Empty;
@@ -153,68 +160,73 @@ namespace NextAsset.Editor
         private void DrawBundles()
         {
             EditorGuiKit.Section("资源包（" + m_Report.Bundles.Count + "）");
-            DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
-            int shown = 0;
+
+            // 行数不设上限：虚拟列表只画可视区，换成按可视区渲染才能既快又不丢行。
+            m_BundleRows.Clear();
             for (int i = 0; i < m_Report.Bundles.Count; i++)
             {
-                BuildReportBundle bundle = m_Report.Bundles[i];
-                if (!Matches(m_Search, bundle.BundleName))
+                if (Matches(m_Search, m_Report.Bundles[i].BundleName))
                 {
-                    continue;
-                }
-
-                shown++;
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    EditorGUILayout.SelectableLabel(
-                        bundle.BundleName, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
-                    EditorGUILayout.SelectableLabel(
-                        bundle.FileName, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
-                    EditorGUILayout.LabelField(EditorGuiKit.FormatBytes(bundle.Size), GUILayout.Width(80f));
-                    EditorGUILayout.LabelField(bundle.AssetCount.ToString(), GUILayout.Width(56f));
-                    EditorGUILayout.LabelField(bundle.FileCrc.ToString("x8"), EditorStyles.miniLabel, GUILayout.Width(76f));
-                    EditorGUILayout.LabelField(bundle.Tags, EditorStyles.miniLabel, GUILayout.Width(100f));
+                    m_BundleRows.Add(i);
                 }
             }
 
-            if (shown == 0)
+            DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
+            m_BundleList.Draw(m_BundleRows.Count, DrawBundleRow);
+            if (m_BundleRows.Count == 0)
             {
                 EditorGuiKit.Hint("没有匹配的包。");
             }
         }
 
+        private void DrawBundleRow(int index, Rect row)
+        {
+            BuildReportBundle bundle = m_Report.Bundles[m_BundleRows[index]];
+            VirtualListState.DrawRow(
+                row,
+                new[]
+                {
+                    bundle.BundleName,
+                    bundle.FileName,
+                    EditorGuiKit.FormatBytes(bundle.Size),
+                    bundle.AssetCount.ToString(),
+                    bundle.FileCrc.ToString("x8"),
+                    bundle.Tags,
+                },
+                new[] { 200f, 200f, 80f, 56f, 76f, 100f },
+                EditorStyles.label);
+        }
+
         private void DrawAssets()
         {
             EditorGuiKit.Section("资源（" + m_Report.Assets.Count + "）");
-            DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
-            int shown = 0;
-            for (int i = 0; i < m_Report.Assets.Count && shown < MaxAssetRows; i++)
+
+            m_AssetRows.Clear();
+            for (int i = 0; i < m_Report.Assets.Count; i++)
             {
                 BuildReportAsset asset = m_Report.Assets[i];
-                if (!Matches(m_Search, asset.Address) && !Matches(m_Search, asset.ProjectPath))
+                if (Matches(m_Search, asset.Address) || Matches(m_Search, asset.ProjectPath))
                 {
-                    continue;
-                }
-
-                shown++;
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    EditorGUILayout.SelectableLabel(
-                        asset.Address, EditorStyles.label, GUILayout.Height(EditorGUIUtility.singleLineHeight));
-                    EditorGUILayout.LabelField(asset.ProjectPath, EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField(asset.BundleName, EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField(EditorGuiKit.FormatBytes(asset.Size), GUILayout.Width(80f));
+                    m_AssetRows.Add(i);
                 }
             }
 
-            if (shown == 0)
+            DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
+            m_AssetList.Draw(m_AssetRows.Count, DrawAssetRow);
+            if (m_AssetRows.Count == 0)
             {
                 EditorGuiKit.Hint("没有匹配的资源。");
             }
-            else if (shown >= MaxAssetRows)
-            {
-                EditorGuiKit.Hint("只显示前 " + MaxAssetRows + " 行，请用搜索缩小范围。");
-            }
+        }
+
+        private void DrawAssetRow(int index, Rect row)
+        {
+            BuildReportAsset asset = m_Report.Assets[m_AssetRows[index]];
+            VirtualListState.DrawRow(
+                row,
+                new[] { asset.Address, asset.ProjectPath, asset.BundleName, EditorGuiKit.FormatBytes(asset.Size) },
+                new[] { 200f, 260f, 140f, 80f },
+                EditorStyles.label);
         }
 
         private void DrawRedundancies()
