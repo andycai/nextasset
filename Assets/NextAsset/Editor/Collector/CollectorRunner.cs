@@ -111,13 +111,31 @@ namespace NextAsset.Editor.Collector
                     return Fail(result, ECollectFailure.CyclicDependency, "循环依赖: " + string.Join(", ", closure.Cycle));
                 }
 
-                AddressRules rules = CollectorRule.BuildAddressRules(group, context, out string ruleError);
-                if (rules == null)
+                // 自定义寻址规则优先：组里填了规则名就走它，否则用内建枚举（旧资产生为默认行为）。
+                IAddressRuleProvider customAddressRule = null;
+                AddressRules rules = null;
+                if (!string.IsNullOrEmpty(group.AddressRuleName))
                 {
-                    ECollectFailure failure = group.AddressRule == EAddressRule.ExplicitMapping
-                        ? ECollectFailure.MissingMappingFile
-                        : ECollectFailure.InvalidGroup;
-                    return Fail(result, failure, ruleError);
+                    customAddressRule = CollectorRuleCatalog.CreateAddressRule(group.AddressRuleName);
+                    if (customAddressRule == null)
+                    {
+                        return Fail(
+                            result,
+                            ECollectFailure.InvalidGroup,
+                            "收集组 " + group.Name + " 的寻址规则不存在: " + group.AddressRuleName
+                            + "；可用: " + string.Join(", ", CollectorRuleCatalog.AddressRuleNames));
+                    }
+                }
+                else
+                {
+                    rules = CollectorRule.BuildAddressRules(group, context, out string ruleError);
+                    if (rules == null)
+                    {
+                        ECollectFailure failure = group.AddressRule == EAddressRule.ExplicitMapping
+                            ? ECollectFailure.MissingMappingFile
+                            : ECollectFailure.InvalidGroup;
+                        return Fail(result, failure, ruleError);
+                    }
                 }
 
                 // 只有收集根（本组直接收集到的资源）套用组寻址规则；依赖闭包内的资源改用去扩展名路径寻址，
@@ -129,7 +147,33 @@ namespace NextAsset.Editor.Collector
                 {
                     string path = closureAssets[i];
                     bool isRoot = rootSet.Contains(path);
-                    string address = (isRoot ? rules.Evaluate(path) : AddressRules.FullPathAddress(path)).ToLowerInvariant();
+                    string address;
+                    if (customAddressRule != null)
+                    {
+                        // 自定义规则只决定收集根资源的键；依赖仍用完整路径，保证唯一。
+                        address = null;
+                        if (isRoot)
+                        {
+                            address = customAddressRule.GetAddress(group, path, context, out string addressError);
+                            if (address == null)
+                            {
+                                return Fail(
+                                    result,
+                                    ECollectFailure.InvalidGroup,
+                                    string.IsNullOrEmpty(addressError) ? "寻址规则返回空键: " + path : addressError);
+                            }
+                        }
+                        else
+                        {
+                            address = AddressRules.FullPathAddress(path);
+                        }
+                    }
+                    else
+                    {
+                        address = isRoot ? rules.Evaluate(path) : AddressRules.FullPathAddress(path);
+                    }
+
+                    address = address.ToLowerInvariant();
                     if (pathToAddress.TryGetValue(path, out string existing))
                     {
                         bool existingIsRoot = rootAddressed.Contains(path);
@@ -223,12 +267,45 @@ namespace NextAsset.Editor.Collector
                         + "非 AssetBundle 文件按 .bytes 暂存后被导入为 TextAsset 正常打包。");
                 }
 
-                List<CollectedBundle> packed = BundlePackStrategies.Pack(
-                    group.PackStrategy,
-                    group.Name,
-                    CollectorRule.GetCollectRoot(group.CollectPath),
-                    closure.Assets,
-                    group.Tags);
+                List<CollectedBundle> packed;
+                if (!string.IsNullOrEmpty(group.BundlePackRule))
+                {
+                    IBundlePackRule customPackRule = CollectorRuleCatalog.CreatePackRule(group.BundlePackRule);
+                    if (customPackRule == null)
+                    {
+                        return Fail(
+                            result,
+                            ECollectFailure.InvalidGroup,
+                            "收集组 " + group.Name + " 的打包规则不存在: " + group.BundlePackRule
+                            + "；可用: " + string.Join(", ", CollectorRuleCatalog.PackRuleNames));
+                    }
+
+                    try
+                    {
+                        packed = customPackRule.Pack(
+                            group,
+                            CollectorRule.GetCollectRoot(group.CollectPath),
+                            closure.Assets,
+                            group.Tags) ?? new List<CollectedBundle>();
+                    }
+                    catch (Exception exception)
+                    {
+                        // 自定义规则是用户代码：异常必须变成可读的收集失败，而不是拖垮整个构建。
+                        return Fail(
+                            result,
+                            ECollectFailure.InvalidGroup,
+                            "打包规则 " + customPackRule.Name + " 抛异常: " + exception.Message);
+                    }
+                }
+                else
+                {
+                    packed = BundlePackStrategies.Pack(
+                        group.PackStrategy,
+                        group.Name,
+                        CollectorRule.GetCollectRoot(group.CollectPath),
+                        closure.Assets,
+                        group.Tags);
+                }
                 for (int b = 0; b < packed.Count; b++)
                 {
                     CollectedBundle incoming = packed[b];

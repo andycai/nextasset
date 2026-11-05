@@ -209,6 +209,33 @@ namespace NextAsset.Editor
             return config.Packages[m_PackageIndex];
         }
 
+        /// <summary>
+        /// 自定义规则下拉：第一项是「（用内建）」，其余从 <see cref="CollectorRuleCatalog"/> 取。
+        /// 工程里一个自定义规则都没有时不占界面——不把扩展点当成必选项推给用户。
+        /// </summary>
+        private static void DrawCustomRulePopup(string label, string current, IReadOnlyList<string> ruleNames, Action<string> set)
+        {
+            if (ruleNames.Count == 0)
+            {
+                return;
+            }
+
+            var options = new string[ruleNames.Count + 1];
+            options[0] = "（用内建）";
+            int selected = 0;
+            for (int i = 0; i < ruleNames.Count; i++)
+            {
+                options[i + 1] = ruleNames[i];
+                if (string.Equals(ruleNames[i], current, StringComparison.Ordinal))
+                {
+                    selected = i + 1;
+                }
+            }
+
+            int index = EditorGUILayout.Popup(label, selected, options);
+            set(index == 0 ? string.Empty : options[index]);
+        }
+
         private void DrawGroups(CollectorConfig config, CollectorPackage package)
         {
             if (package == null)
@@ -291,7 +318,21 @@ namespace NextAsset.Editor
             EditorGuiKit.Hint("目录（Assets/Art）或通配模式（Assets/Art/*.png）；依赖闭包内的资源会自动纳入。");
 
             group.PackStrategy = (EBundlePackStrategy)EditorGUILayout.EnumPopup("打包策略", group.PackStrategy);
+            DrawCustomRulePopup("自定义打包规则", group.BundlePackRule, CollectorRuleCatalog.PackRuleNames,
+                value => group.BundlePackRule = value);
+            if (!string.IsNullOrEmpty(group.BundlePackRule))
+            {
+                EditorGuiKit.Hint("填了自定义规则时，上面的打包策略不再生效。");
+            }
+
             group.AddressRule = (EAddressRule)EditorGUILayout.EnumPopup("寻址规则", group.AddressRule);
+            DrawCustomRulePopup("自定义寻址规则", group.AddressRuleName, CollectorRuleCatalog.AddressRuleNames,
+                value => group.AddressRuleName = value);
+            if (!string.IsNullOrEmpty(group.AddressRuleName))
+            {
+                EditorGuiKit.Hint("填了自定义规则时，上面的寻址规则不再生效（仅对收集根资源生效）。");
+            }
+
             if (group.AddressRule == EAddressRule.PrefixRewrite)
             {
                 group.AddressPrefix = EditorGUILayout.TextField("寻址前缀", group.AddressPrefix);

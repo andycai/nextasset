@@ -17,6 +17,18 @@ namespace NextAsset.Editor.Collector
         public string CollectPath = "Assets";
         public EBundlePackStrategy PackStrategy = EBundlePackStrategy.WholeFolder;
         public EAddressRule AddressRule = EAddressRule.PathWithoutExtension;
+
+        /// <summary>
+        /// 自定义打包规则名（见 <see cref="IBundlePackRule"/>）；空串表示用 <see cref="PackStrategy"/> 内建策略。
+        /// 新增字段默认空值，旧资产反序列化后仍走原来的枚举路径，不构成格式破坏。
+        /// </summary>
+        public string BundlePackRule = string.Empty;
+
+        /// <summary>
+        /// 自定义寻址规则名（见 <see cref="IAddressRuleProvider"/>）；空串表示用 <see cref="AddressRule"/> 内建规则。
+        /// </summary>
+        public string AddressRuleName = string.Empty;
+
         public string AddressPrefix = string.Empty;
         public string MappingFilePath = string.Empty;
         public string[] IgnorePatterns = Array.Empty<string>();

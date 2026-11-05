@@ -336,6 +336,10 @@ namespace NextAsset.Editor.Build
             public int AddressRule;
             public string AddressPrefix;
             public string MappingFilePath;
+
+            /// <summary>自定义打包/寻址规则名；空串表示用内建枚举（与旧配置等价）。</summary>
+            public string BundlePackRule;
+            public string AddressRuleName;
             public string[] IgnorePatterns;
             public string[] Tags;
 
@@ -351,6 +355,8 @@ namespace NextAsset.Editor.Build
                     AddressRule = (int)group.AddressRule,
                     AddressPrefix = group.AddressPrefix,
                     MappingFilePath = group.MappingFilePath,
+                    BundlePackRule = group.BundlePackRule ?? string.Empty,
+                    AddressRuleName = group.AddressRuleName ?? string.Empty,
                     IgnorePatterns = group.IgnorePatterns,
                     Tags = group.Tags,
                 };
@@ -368,6 +374,8 @@ namespace NextAsset.Editor.Build
                     AddressRule = (EAddressRule)AddressRule,
                     AddressPrefix = AddressPrefix ?? string.Empty,
                     MappingFilePath = MappingFilePath ?? string.Empty,
+                    BundlePackRule = BundlePackRule ?? string.Empty,
+                    AddressRuleName = AddressRuleName ?? string.Empty,
                     IgnorePatterns = IgnorePatterns ?? Array.Empty<string>(),
                     Tags = Tags ?? Array.Empty<string>(),
                 };
