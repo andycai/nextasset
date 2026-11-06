@@ -40,6 +40,22 @@ namespace NextAsset.Editor
         private void OnEnable()
         {
             RefreshConfigs();
+            // 撤销/重做后配置内容已变，必须重绘并丢弃预览：否则界面停在旧值，
+            // 用户看到的是「撤销了但没生效」。
+            Undo.undoRedoPerformed += OnUndoRedoPerformed;
+        }
+
+        private void OnDisable()
+        {
+            Undo.undoRedoPerformed -= OnUndoRedoPerformed;
+        }
+
+        private void OnUndoRedoPerformed()
+        {
+            m_Preview = null;
+            m_PreviewModel.Bind(null);
+            m_Expanded.Clear();
+            Repaint();
         }
 
         private void OnGUI()
@@ -140,11 +156,12 @@ namespace NextAsset.Editor
                     {
                         name = name + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 4);
                     }
-                    if (config.AddPackage(name) != null)
+
+                    if (CollectorConfigEdit.AddPackage(config, name) != null)
                     {
                         m_PackageIndex = config.Packages.Count - 1;
                         m_Expanded.Clear();
-                        MarkDirty(config, "已添加收集包 " + name);
+                        MarkStatus("已添加收集包 " + name);
                     }
                 }
 
@@ -153,11 +170,11 @@ namespace NextAsset.Editor
                     if (GUILayout.Button("-", EditorStyles.miniButton, GUILayout.Width(24f)))
                     {
                         string removed = config.Packages[m_PackageIndex].Name;
-                        if (config.RemovePackageAt(m_PackageIndex))
+                        if (CollectorConfigEdit.RemovePackageAt(config, m_PackageIndex))
                         {
                             m_PackageIndex = Mathf.Max(0, m_PackageIndex - 1);
                             m_Expanded.Clear();
-                            MarkDirty(config, "已删除收集包 " + removed);
+                            MarkStatus("已删除收集包 " + removed);
                         }
                     }
                 }
@@ -171,26 +188,35 @@ namespace NextAsset.Editor
 
             using (new EditorGUILayout.HorizontalScope())
             {
+                EditorGUI.BeginChangeCheck();
                 string renamed = EditorGUILayout.TextField("包名", current.Name);
-                if (!string.Equals(renamed, current.Name, StringComparison.Ordinal))
+                bool enabled = EditorGUILayout.ToggleLeft("启用", current.Enabled, GUILayout.Width(56f));
+                if (EditorGUI.EndChangeCheck())
                 {
                     // 包名必须唯一：重名时拒绝写入并给出提示，而不是静默生成两个同名包。
                     CollectorPackage existing = config.FindPackage(renamed);
-                    if (string.IsNullOrEmpty(renamed) || (existing != null && !ReferenceEquals(existing, current)))
+                    if (!string.Equals(renamed, current.Name, StringComparison.Ordinal)
+                        && (string.IsNullOrEmpty(renamed) || (existing != null && !ReferenceEquals(existing, current))))
                     {
                         m_Status = "包名不得为空或与已有包重名: " + renamed;
                     }
                     else
                     {
+                        CollectorConfigEdit.RecordFieldEdit(config, "修改收集包");
                         current.Name = renamed;
-                        MarkDirty(config, "包名改为 " + renamed);
+                        current.Enabled = enabled;
+                        MarkStatus("包名改为 " + renamed);
                     }
                 }
-
-                current.Enabled = EditorGUILayout.ToggleLeft("启用", current.Enabled, GUILayout.Width(56f));
             }
 
-            current.Description = EditorGUILayout.TextField("包备注", current.Description);
+            EditorGUI.BeginChangeCheck();
+            string description = EditorGUILayout.TextField("包备注", current.Description);
+            if (EditorGUI.EndChangeCheck())
+            {
+                CollectorConfigEdit.RecordFieldEdit(config, "修改包备注");
+                current.Description = description;
+            }
             EditorGuiKit.Hint("包名同时是构建产物前缀与运行期包名；构建窗口按包名选择要构建的包。");
         }
 
@@ -718,6 +744,12 @@ namespace NextAsset.Editor
         private void MarkDirty(CollectorConfig config, string status)
         {
             EditorUtility.SetDirty(config);
+            m_Status = status;
+        }
+
+        /// <summary>只更新状态行：变更与撤销记录已由 <see cref="CollectorConfigEdit"/> 处理。</summary>
+        private void MarkStatus(string status)
+        {
             m_Status = status;
         }
 
