@@ -34,10 +34,11 @@ namespace NextAsset.Editor
         private readonly VirtualListState m_BundleList = new VirtualListState(320f);
         private readonly VirtualListState m_AssetList = new VirtualListState(320f);
         private readonly VirtualListState m_RedundancyList = new VirtualListState(240f);
-        private readonly List<int> m_BundleRows = new List<int>();
-        private readonly List<int> m_AssetRows = new List<int>();
-        private readonly List<int> m_RedundancyRows = new List<int>();
-        private string m_RowsSearchApplied = null;
+
+        // 过滤结果缓存：OnGUI 每次鼠标移动都会跑，把过滤写在 Draw 里就是每帧全量 O(n)。
+        private readonly EditorRowFilter m_BundleRows = new EditorRowFilter();
+        private readonly EditorRowFilter m_AssetRows = new EditorRowFilter();
+        private readonly EditorRowFilter m_RedundancyRows = new EditorRowFilter();
 
         private BuildReport m_Report;
         private string m_ReportPath = string.Empty;
@@ -162,18 +163,15 @@ namespace NextAsset.Editor
             EditorGuiKit.Section("资源包（" + m_Report.Bundles.Count + "）");
 
             // 行数不设上限：虚拟列表只画可视区，换成按可视区渲染才能既快又不丢行。
-            m_BundleRows.Clear();
-            for (int i = 0; i < m_Report.Bundles.Count; i++)
-            {
-                if (Matches(m_Search, m_Report.Bundles[i].BundleName))
-                {
-                    m_BundleRows.Add(i);
-                }
-            }
+            m_BundleRows.Ensure(
+                m_Report,
+                m_Search,
+                m_Report.Bundles.Count,
+                i => Matches(m_Search, m_Report.Bundles[i].BundleName));
 
             DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
-            m_BundleList.Draw(m_BundleRows.Count, DrawBundleRow);
-            if (m_BundleRows.Count == 0)
+            m_BundleList.Draw(m_BundleRows.Rows.Count, DrawBundleRow);
+            if (m_BundleRows.Rows.Count == 0)
             {
                 EditorGuiKit.Hint("没有匹配的包。");
             }
@@ -181,7 +179,7 @@ namespace NextAsset.Editor
 
         private void DrawBundleRow(int index, Rect row)
         {
-            BuildReportBundle bundle = m_Report.Bundles[m_BundleRows[index]];
+            BuildReportBundle bundle = m_Report.Bundles[m_BundleRows.Rows[index]];
             VirtualListState.DrawRow(
                 row,
                 new[]
@@ -201,19 +199,16 @@ namespace NextAsset.Editor
         {
             EditorGuiKit.Section("资源（" + m_Report.Assets.Count + "）");
 
-            m_AssetRows.Clear();
-            for (int i = 0; i < m_Report.Assets.Count; i++)
-            {
-                BuildReportAsset asset = m_Report.Assets[i];
-                if (Matches(m_Search, asset.Address) || Matches(m_Search, asset.ProjectPath))
-                {
-                    m_AssetRows.Add(i);
-                }
-            }
+            m_AssetRows.Ensure(
+                m_Report,
+                m_Search,
+                m_Report.Assets.Count,
+                i => Matches(m_Search, m_Report.Assets[i].Address)
+                    || Matches(m_Search, m_Report.Assets[i].ProjectPath));
 
             DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
-            m_AssetList.Draw(m_AssetRows.Count, DrawAssetRow);
-            if (m_AssetRows.Count == 0)
+            m_AssetList.Draw(m_AssetRows.Rows.Count, DrawAssetRow);
+            if (m_AssetRows.Rows.Count == 0)
             {
                 EditorGuiKit.Hint("没有匹配的资源。");
             }
@@ -221,7 +216,7 @@ namespace NextAsset.Editor
 
         private void DrawAssetRow(int index, Rect row)
         {
-            BuildReportAsset asset = m_Report.Assets[m_AssetRows[index]];
+            BuildReportAsset asset = m_Report.Assets[m_AssetRows.Rows[index]];
             VirtualListState.DrawRow(
                 row,
                 new[] { asset.Address, asset.ProjectPath, asset.BundleName, EditorGuiKit.FormatBytes(asset.Size) },
@@ -238,15 +233,16 @@ namespace NextAsset.Editor
                 return;
             }
 
-            DrawHeader(new[] { "工程路径", "被依赖包数", "所属包" }, new[] { 0f, 90f, 0f });
-            for (int i = 0; i < m_Report.Redundancies.Count; i++)
-            {
-                BuildReportRedundancy entry = m_Report.Redundancies[i];
-                if (!Matches(m_Search, entry.ProjectPath))
-                {
-                    continue;
-                }
+            m_RedundancyRows.Ensure(
+                m_Report,
+                m_Search,
+                m_Report.Redundancies.Count,
+                i => Matches(m_Search, m_Report.Redundancies[i].ProjectPath));
 
+            // 冗余条目数量通常很小，但同样不该每帧重新匹配：保持与另两个列表同一节拍。
+            for (int r = 0; r < m_RedundancyRows.Rows.Count; r++)
+            {
+                BuildReportRedundancy entry = m_Report.Redundancies[m_RedundancyRows.Rows[r]];
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     EditorGUILayout.SelectableLabel(
@@ -254,6 +250,11 @@ namespace NextAsset.Editor
                     EditorGUILayout.LabelField(entry.DependentBundleCount.ToString(), GUILayout.Width(90f));
                     EditorGUILayout.LabelField(entry.BundleNames, EditorStyles.miniLabel);
                 }
+            }
+
+            if (m_RedundancyRows.Rows.Count == 0)
+            {
+                EditorGuiKit.Hint("没有匹配的冗余资源。");
             }
         }
 
