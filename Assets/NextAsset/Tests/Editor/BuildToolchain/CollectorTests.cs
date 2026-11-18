@@ -110,7 +110,7 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsTrue(result.Success, result.ErrorMessage);
             Assert.AreEqual(2, result.Bundles.Count);
             CollectionAssert.AreEquivalent(
-                new[] { "Assets_Textures_a.png", "Assets_Textures_b.png" },
+                new[] { "assets_textures_a.png", "assets_textures_b.png" },
                 BundleNames(result));
         }
 
@@ -129,13 +129,13 @@ namespace NextAsset.BuildToolchain.Tests
 
             Assert.IsTrue(result.Success, result.ErrorMessage);
             Assert.AreEqual(2, result.Bundles.Count);
-            CollectionAssert.AreEquivalent(new[] { "A", "B" }, BundleNames(result));
+            CollectionAssert.AreEquivalent(new[] { "a", "b" }, BundleNames(result));
             CollectionAssert.AreEquivalent(
                 new[] { "Assets/Textures/A/x.png", "Assets/Textures/A/y.png" },
-                FindBundle(result, "A").AssetPaths);
+                FindBundle(result, "a").AssetPaths);
             CollectionAssert.AreEquivalent(
                 new[] { "Assets/Textures/B/z.png" },
-                FindBundle(result, "B").AssetPaths);
+                FindBundle(result, "b").AssetPaths);
         }
 
         // AC-4 / REQ-4：收集范围外被依赖资源进入包结构，且可按寻址键解析到。
@@ -380,7 +380,7 @@ namespace NextAsset.BuildToolchain.Tests
 
             Assert.IsTrue(result.Success, result.ErrorMessage);
             CollectionAssert.AreEquivalent(
-                new[] { "Assets_Textures_sub_a.png", "Assets_Textures_b.prefab" },
+                new[] { "assets_textures_sub_a.png", "assets_textures_b.prefab" },
                 BundleNames(result));
             for (int i = 0; i < result.Bundles.Count; i++)
             {
