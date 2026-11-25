@@ -87,13 +87,49 @@ namespace NextAsset.BuildToolchain.Tests
 
             byte[] runtimeBytes = ManifestSerializer.ToBytes(manifest);
             string runtimeText = Encoding.UTF8.GetString(runtimeBytes);
-            // 契约（v3+，实测）：真机清单的包内加载键就是小写工程路径——清单确实携带工程路径，
-            // 只是小写化，而不是文件名。这里正向断言事实，不用「不含某串」的反向断言：
-            // 原来按大写比对 "Assets/" 永远成立，等于没有守卫。
+            // 契约（实测）：真机清单的包内加载键就是工程路径本身，逐字保留大小写——
+            // 包体里的资源名就是交给引擎的工程路径，LoadAsset 按大小写敏感匹配。
+            // 这条用例曾经断言「小写工程路径」，那是把小写化这个实现细节写成了契约；
+            // 它对真实工程从未生效过（夹具产物没有构建，AC1 也就从没真正跑起来）。
             Assert.IsTrue(manifest.TryGetAsset(assetAddress, out AssetEntry runtimeEntry));
-            Assert.AreEqual("assets/a/a.png", runtimeEntry.AssetPath, "真机清单的包内加载键必须是小写工程路径");
+            Assert.AreEqual("Assets/A/a.png", runtimeEntry.AssetPath, "真机清单的包内加载键必须逐字等于工程路径");
             Assert.AreEqual("a.png", runtimeEntry.AssetName, "资源名才是文件名");
-            StringAssert.Contains("assets/a/a.png", runtimeText);
+            StringAssert.Contains("Assets/A/a.png", runtimeText);
+        }
+
+        // 清单的包内加载键必须逐字出现在它所属包体的资源路径里——引擎拿这个键去做大小写敏感匹配。
+        // 小写化会让 LoadAsset 全部返回 null，现象是「包体已下载且文件完整，但读不出字节」。
+        [Test]
+        public void AC12_ManifestLoadKey_IsVerbatimBundleAssetPath()
+        {
+            var source = new TestAssetSource()
+                .Add("Assets/A/a.png", 1L)
+                .Add("Assets/A/B.png", 1L);
+
+            CollectResult result = CollectSharedSample(source);
+            BuildOutput build = new BuildPipelineRunner().Run(result, NewTempDir(), new StubBundleWriter());
+            PackageManifest manifest = ManifestWriter.BuildManifest(result, build, "com.nextasset.test", "1.0.0");
+
+            Assert.AreEqual(2, manifest.Assets.Count, "夹具应产生两条资源");
+            for (int i = 0; i < manifest.Assets.Count; i++)
+            {
+                AssetEntry entry = manifest.Assets[i];
+                IReadOnlyList<string> assetPaths = result.Bundles[entry.BundleIndex].AssetPaths;
+                bool found = false;
+                for (int k = 0; k < assetPaths.Count; k++)
+                {
+                    if (string.Equals(assetPaths[k], entry.AssetPath, StringComparison.Ordinal))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                Assert.IsTrue(
+                    found,
+                    "清单包内加载键 '" + entry.AssetPath + "' 必须逐字等于交给引擎的资源路径：["
+                    + string.Join(", ", assetPaths) + "]");
+            }
         }
 
         // AC-11 / REQ-12：未修改资源时复用缓存，修改后重建且内容反映修改。

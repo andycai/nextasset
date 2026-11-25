@@ -169,7 +169,7 @@ namespace NextAsset.Editor.Build
         /// <summary>
         /// 编辑器模拟清单：包划分与依赖关系同真机清单一致，但场景条目的包内加载名保留工程路径原名，
         /// 因为本机场景加载接口接受工程路径而不是包内文件名；真机清单的场景包内加载键同样来自工程路径，
-        /// 只是统一小写化（见 <see cref="GetLoadKey"/>）。两者都不写资源文件名作为加载键。
+        /// 与真机清单同一份工程路径（见 <see cref="GetLoadKey"/>）。两者都不写资源文件名作为加载键。
         /// </summary>
         public static PackageManifest BuildEditorSimulationManifest(
             CollectResult collect,
@@ -403,12 +403,14 @@ namespace NextAsset.Editor.Build
         }
 
         /// <summary>
-        /// 真机清单的包内加载键：与 AssetBundle 内部资源键同一口径，即小写的完整资源路径。
+        /// 真机清单的包内加载键：与 AssetBundle 内部资源键同一口径，即规范化后的完整资源路径。
+        /// 大小写必须逐字保留——包体里的资源键就是收集时给出的工程路径，引擎按大小写敏感匹配，
+        /// 小写化会让 LoadAsset 全部返回 null（表现为「包体存在但读不出字节」）。
         /// 不能用文件名——同包内的同名资源用文件名加载时引擎只返回其中一个。
         /// </summary>
         private static string GetLoadKey(string assetPath)
         {
-            return PathUtility.Normalize(assetPath).ToLowerInvariant();
+            return PathUtility.Normalize(assetPath);
         }
 
         private static string GetAssetName(string assetPath)
