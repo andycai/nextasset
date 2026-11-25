@@ -219,3 +219,7 @@ PlayMode 同理，`-testPlatform PlayMode`。注意：`-runTests` 时不加 `-qu
 - 包实例不共享静态状态，包间互不干扰；全局仅 `NextAssetSystem` 作为注册表与驱动入口。
 - 加载调度自带每帧驱动（编辑器挂 `EditorApplication.update`、运行态建隐藏常驻对象）；要自己控节拍用 `ManualTick()` 接管，两条路互斥（`Tick()` 在自动驱动生效时重复调用会给一次警告）。
 - 平台差异收敛在 `Platforms/` 与 `FileAccess/`，其余模块不含条件编译分支。
+
+## 协议
+
+MIT，见 [LICENSE](LICENSE)。UPM 包在 `Assets/NextAsset/package.json` 的 `license` 字段里同样声明。

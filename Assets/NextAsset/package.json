@@ -16,6 +16,8 @@
         "name": "andycai",
         "url": "https://github.com/andycai"
     },
+    "license": "MIT",
+    "licensesUrl": "https://github.com/andycai/nextasset/blob/main/LICENSE",
     "repository": {
         "type": "git",
         "url": "https://github.com/andycai/nextasset.git"
