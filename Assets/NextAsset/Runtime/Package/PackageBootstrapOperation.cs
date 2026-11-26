@@ -48,6 +48,16 @@ namespace NextAsset.Loading
 
         /// <summary>时间源；退避与停滞判定的用例注入确定性时钟。</summary>
         public Func<double> TimeProvider { get; set; }
+
+        /// <summary>
+        /// 指走哪个版本；空 = 跟随远端 `{包名}.version`。
+        ///
+        /// 存在的理由只有一个：启动失败要能回退到上一版。远端指针指向的版本坏了
+        /// （清单缺失、哈希不符、包损坏）时，那一版永远好不了，再重试多少次都是同一个失败；
+        /// 而设备上往往还留着上一个能跑的版本 —— 不钉版本就没有办法用它。
+        /// 钉住时仍然请求并校验包哈希：回退不等于放行未经校验的清单。
+        /// </summary>
+        public string PinnedVersion { get; set; }
     }
 
     /// <summary>
@@ -96,6 +106,15 @@ namespace NextAsset.Loading
 
         /// <summary>本次使用的版本号：联机取远端版本，其余取清单里记录的版本；未确定时为空。</summary>
         public string Version { get; private set; } = string.Empty;
+
+        /// <summary>
+        /// 本次尝试的版本：版本一确定就有值，失败时也有。
+        ///
+        /// 与 <see cref="Version"/> 分开是因为它俩答的是不同的问题：Version 是「跑起来的是哪一版」
+        /// （失败时为空），这里答「我试的是哪一版」。回退逻辑要拿它判断「回退目标是不是就是刚失败的那一版」——
+        /// 只靠 Version 的话，跟随远端指针而失败时永远是空，那个判断就永远不生效。
+        /// </summary>
+        public string AttemptedVersion => m_Version;
 
         /// <summary>解析并校验通过的清单；失败时为 null。</summary>
         public PackageManifest Manifest { get; private set; }
@@ -199,6 +218,22 @@ namespace NextAsset.Loading
 
             m_Service = new RemoteService(m_Options.RemoteBaseUrl, m_PackageName);
             m_FileAccess = FileAccessFactory.Create(EFileAccessMode.Online, m_PackageName, m_Bridge);
+
+            if (!string.IsNullOrEmpty(m_Options.PinnedVersion))
+            {
+                // 钉住版本时跳过版本请求：远端指针此刻指向的正是坏的那一版，问了也只能得到它。
+                m_Version = m_Options.PinnedVersion;
+                SetProgress(0.25f);
+                if (m_Options.VerifyManifestHash)
+                {
+                    Drive(new RemotePackageHashOperation(
+                        m_Service, m_Version, Backend(), timeProvider: m_Options.TimeProvider));
+                    return;
+                }
+
+                StartManifestUpdate(string.Empty);
+                return;
+            }
 
             Drive(new RemoteVersionOperation(m_Service, Backend(), timeProvider: m_Options.TimeProvider));
         }
