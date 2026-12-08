@@ -1,0 +1,115 @@
+# NextAsset 性能提升与代码精简方案
+
+> 状态：方案，未动代码。文中的 `PASS` 或「可达成」不算验收，验收只认独立角色实跑的命令输出。
+> 论断标注：`实测`（跑过）、`推断`（读码追溯得出）、`猜测`（明说）。
+
+## 0. 先说结论：两个目标都需要先改写成可判定的判据
+
+| 原目标 | 判断 | 建议改写为 |
+|---|---|---|
+| 速度提升 100 倍 | 端到端加载耗时**不可能**达到 100×（`推断`）。真机加载的大头是引擎原生 IO、解压与反序列化（`AssetBundle.LoadFromMemoryAsync` / `LoadAssetAsync`），框架本身改得再好也拿不走这部分时间。100× 只可能出现在**框架自身的每帧 CPU 开销**上，并且是在包和提供者数量大的场景下。 | ① 每帧 `NextAssetSystem.Tick` 托管耗时：N=2000 加载器、5000 提供者、空闲帧下降 ≥50×。② 稳态每帧 GC 分配为 0 B。③ 本地包首帧加载延迟与峰值托管内存各降 ≥2×（本地无加密路径）。 |
+| 精简一半代码，且不破坏任何功能 | 两个约束互相冲突（`推断`）。全库 C# 32.9k 行（`实测`），其中 Runtime 11.8k、Editor 8.9k、Tests 12.1k、Samples 2.2k。不删功能、只去重，Runtime 加 Editor 估计能减 15–25%（`猜测`，量化见 §3.3）。要到 50%，必须裁掉功能，这需要你来定。 | ① 不删功能：Runtime 加 Editor 减 ≥20%，且全部 EditMode/PlayMode 测试 `total==passed`。② 若允许裁功能：按 §3.2 的清单逐项拍板。 |
+
+> [!IMPORTANT]
+> 按 `AGENTS.md` 任务纪律第 6 条，在你确认上面的判据之前不开工。
+
+## 1. 基线测量（第一片，先于任何优化）
+
+当前**没有任何性能基线**。§2 里的每条收益都是 `推断`，必须先测。
+
+- 新增 EditMode 基准用例 `TickBenchmarkTests`，使用测试替身引擎，测量四组数据：N 个加载器、M 个提供者、空闲帧与繁忙帧下的 `Tick` 耗时（`Stopwatch`，取 1000 帧中位数），以及 `GC.GetAllocatedBytesForCurrentThread` 的差值。
+- PlayMode 测量 `SpaceShooterSmoke` 的真实加载耗时与 `Profiler.GetMonoUsedSizeLong` 峰值。
+- 每次跑测都把结果 XML 归档，前后对比只用同一台机器。
+
+## 2. 性能方案（按预期收益排序）
+
+### P1. 本地包改用 `LoadFromFileAsync`，免去整包读入托管内存（真实加载最大收益）
+
+- 现状：`FileAccessPayloadProvider` 先把整个包体读成 `byte[]`，再交给 `AssetBundle.LoadFromMemoryAsync`（`推断`，见 `UnityAssetEngine.CreateBundle`）。代价有四项：一次完整磁盘读、一份托管拷贝、一份原生拷贝，以及 LZ4 包本来可以按块懒加载的能力被浪费。
+- 方案：在 `IEngineRequest CreateBundle` 旁新增一个基于路径的分支。仅当满足「来源是本地文件、未挂解密器（或使用偏移式加密）、平台不是 URL 内置目录」时，改走 `LoadFromFileAsync(path, 0, offset)`。
+- 约束冲突：`ARCHITECTURE.md` 规定「包体字节只有一个供给口」「解密只有 `TryDecryptPayload` 一个入口」。本方案需要把这两条修订为「字节**或路径**一个供给口」，解密器也要声明自己是否支持偏移式。**这一条需要你确认后写成 Agent Note。**
+- 预期：本地包峰值托管内存约等于减去全部包体大小；加载延迟 2–5×（`猜测`，依赖压缩格式，须 P0 实测）。
+
+### P2. 每帧遍历从「全量」改为「活跃集」（框架 CPU 的大头）
+
+| 位置 | 现状（`推断`） | 改法 | 复杂度 |
+|---|---|---|---|
+| `ResourcePackage.ResolvePending` | 每帧把**全部**提供者拷进缓冲区，逐个调用 `RefreshProgress` 和 `TryResolveRequest`，已完成的也不例外 | 只维护「未解析」提供者的列表：`Provide` 时加入，解析或销毁时移出；销毁回收走 `ReleaseHandle` 直接从字典移除 | O(全部)→O(在途)；空闲帧 O(1) |
+| `BundleCache.Tick` | 每帧遍历全部加载器判断是否到期 | 维护「零引用候选」集合：引用计数归零时入队（记录 `UnloadAt`），回升时出队 | O(全部)→O(候选) |
+| `BundleCache.Unload` | 每卸一个就遍历全部加载器调用 `RemoveDependent` | `BundleLoader` 同时记录正向依赖边，卸载时只通知自己的依赖包 | 单次 O(N)→O(度)；`ReleaseAll` 与 `ForceUnloadUnused` 从 O(N²) 降到 O(N+E) |
+| `PriorityScheduler.AdmitWaiting` | 每帧对全部等待项重算排序键、做 `List.Sort`；`RemoveAt(0)` 使准入循环为 O(n²) | 排序结果按逆序存放，从尾部弹出；只在提交、优先级变更或老化步进跨越边界时才置脏重排 | 每帧 O(n log n)→通常 O(1) |
+| `PriorityScheduler.GetLane` | 线性查找 | `Operation` 上直接存它所在的车道 | O(n)→O(1) |
+
+### P3. 消除热路径分配与重复原生调用
+
+- `NativeRequest.IsSucceeded` 和 `AllResults` 每次访问 `AssetBundleRequest.allAssets` 时，引擎都会**新分配一个数组**；`ApplyResult` 对每个句柄各取一次 → 完成时取一次并缓存（`推断`）。
+- `EnginePriority.IsPrioritizable` 每次都查询 `SystemInfo.graphicsDeviceType` → 改为静态缓存。
+- `ProviderBase.MarkSucceeded/MarkFailed` 每次 `ToArray()` → 倒序遍历，或复用缓冲区。
+- `RequestLoadWithDependencies`：每次加载都新建 `List`、闭包和 `remaining` 捕获 → 改为一个池化的依赖等待对象。
+- `ShareKeyOf` 每次加载拼接 3 到 4 段字符串 → 改用 `(address, kind, type)` 结构体作为键。
+- `PackageManifest.TryGetAsset` 每次查询都做 `ToLowerInvariant` 分配 → 字典改用忽略大小写的比较器。注意：`OrdinalIgnoreCase` 与 `ToLowerInvariant` 在少数 Unicode 字符上语义不同，需要先加一条比对测试。
+- `GetDownloadSize` 为每个依赖新建一个 `HashSet`，因此去重形同虚设 → 整次调用共用一个集合。
+
+### P4. 非每帧但规模敏感的路径
+
+- `ClearCacheOperation` 对每个磁盘文件调用 `IsFileNameInUse`，后者遍历全部包 → 总体 O(F·B)，改为预建 `HashSet` 后为 O(F+B)。
+- `EditorAssetEngine.TryResolveLoadName` 为了判断资源是否存在而**真正加载资源** → 改用 `AssetDatabase.AssetPathToGUID` 判空。编辑器模拟模式收益明显（`推断`）。
+- 构建侧（`CollectorRunner`、`ManifestWriter`、`AssetDependencyDatabase`）本轮**未读**，收益未知，放在 P0 基线之后单独评估。
+
+### 收益预期汇总（全部为 `推断` 或 `猜测`，以 P0 实测为准）
+
+| 指标 | 预期 |
+|---|---|
+| 空闲帧 `Tick` 托管耗时（大规模） | 50–100×+，从 O(全部) 降到 O(1) |
+| 繁忙帧 `Tick` 托管耗时 | 5–20× |
+| 稳态每帧 GC | 降到 0 B |
+| 本地包加载延迟 / 峰值内存 | 2–5× / 约等于减去包体大小（P1） |
+| 端到端场景加载 | 1.2–3×，受引擎原生耗时封顶 |
+
+## 3. 精简方案
+
+### 3.1 不删功能的去重（低风险）
+
+| 位置 | 重复内容 | 预期减少 |
+|---|---|---|
+| `UnityAssetEngine.LoadAsset/LoadSubAssets/LoadAll` | 三段同构代码：取包、判空、调接口、设优先级、包装 | 合并为一个私有方法 |
+| `EditorAssetEngine.LoadScene/UnloadScene` | 与 `UnityAssetEngine` 逐字相同 | 抽出共享静态方法 |
+| `AssetProvider/SceneProvider.OnProvide/OnLoaderReady` | 解析条目、建加载器、失败分支逐字重复 | 上移到 `ProviderBase` |
+| `ResourcePackage.LoadAssetAsync/LoadSubAssetsAsync/LoadAllAssetsAsync` | 三段同构 | 合并为一个泛型私有方法 |
+| `BundleCache` 三个循环 | 「是否在用」的同一组谓词写了 4 次 | 收敛为 `IsInUse` |
+| `NextAssetSystem.TryCreatePackage/CreatePackage` | 11 个参数的透传 | 用一个参数对象 |
+| Editor 四个窗口（`CollectorWindow` 796、`BuilderWindow` 570、`ReporterWindow` 366、`DebuggerWindow` 215 行） | 表格、过滤、虚拟列表各自实现，`EditorGuiKit` 只被部分复用 | 统一成一个表格组件（`猜测`：可减 30–40%） |
+| `DownloadTask` 824 行 | 本轮未读 | 待评估 |
+
+预期：Runtime 加 Editor 减 15–25%，约 3–5k 行（`猜测`）。Tests 随之合并同构用例，减 10–20%。
+
+### 3.2 要到 50% 必须裁掉的功能（每项都需要你拍板）
+
+| 候选 | 依据 | 影响 |
+|---|---|---|
+| 清单 v1/v2 读取兼容 | `ARCHITECTURE.md` 要求能读 v1/v2；但 v1/v2 产物本来就「必须重新构建才能正确加载同名资源」 | 旧产物会直接报错，不再降级读取 |
+| 双构建管线（`AssetBundlePayloadWriter` 与 `ScriptableBundlePayloadWriter`） | 两套写包实现并存 | 只保留一套 |
+| `RedundancyReporter`、`CriticalBudgetReporter`、`ReporterWindow` | 诊断类功能 | 失去冗余与预算报告 |
+| 编辑器模拟模式（`EditorSimulateBuildPipeline`、`EditorAssetEngine`、`SimulateManifestCache*`） | 与真机语义本来就不一致（见 `EditorAssetEngine.LoadAll` 的注释） | 开发期必须先构建才能运行 |
+| 小游戏与 WebGL 平台桥接 | 是否有真实使用方，待你确认 | 失去这些平台 |
+| Samples（2.2k 行，含第三方 UniFramework） | 不属于库本体 | 失去冒烟验证入口，须另找实跑依据 |
+
+> [!WARNING]
+> 注释与 XML 文档占比较高（`猜测`），但删注释不算精简代码，也会丢掉 `ARCHITECTURE.md` 所说的「源码无法推导的事实」。本方案不计入这部分。
+
+## 4. 实施顺序与验证
+
+```mermaid
+flowchart LR
+  P0["P0 基线基准"] --> P2["P2 活跃集"] --> P3["P3 去分配"] --> D["3.1 去重"] --> P1["P1 路径加载（需改契约）"] --> C["3.2 裁功能（逐项拍板）"]
+```
+
+- 每一片的判据：Unity 批处理日志里 `error CS` 为 0；EditMode 和 PlayMode 结果 XML 中 `total==passed`；P0 基准给出前后对比数字。
+- 先做 P2、P3，再去重：这样每一步都由同一套测试守住行为，去重时不会同时改动性能逻辑。
+- P1 和 3.2 会改变 `ARCHITECTURE.md` 记录的契约，每项落一份 Agent Note。
+
+## 5. 需要你决定
+
+1. 是否接受 §0 改写后的判据，替代「100× / 减半」。
+2. P1 是否允许修订「字节单一供给口」和「解密单一入口」这两条契约。
+3. §3.2 的清单里，哪些功能可以裁掉。
