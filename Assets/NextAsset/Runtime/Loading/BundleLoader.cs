@@ -38,6 +38,12 @@ namespace NextAsset.Loading
         /// </summary>
         public int InFlightLoads { get; private set; }
 
+        /// <summary>
+        /// 是否"还有人要用"：提供者、依赖方、在途加载任一非零即不得回收。
+        /// 回收路径只看这一个判定，避免三处各写一遍同样的条件而各自漂移。
+        /// </summary>
+        public bool IsInUse => ProviderCount > 0 || DependentCount > 0 || InFlightLoads > 0;
+
         public bool IsFailed { get; internal set; }
 
         public bool IsUnloaded { get; internal set; }

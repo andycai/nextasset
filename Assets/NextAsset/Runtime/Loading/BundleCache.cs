@@ -164,7 +164,7 @@ namespace NextAsset.Loading
                     continue;
                 }
 
-                if (loader.ProviderCount > 0 || loader.DependentCount > 0 || loader.InFlightLoads > 0)
+                if (loader.IsInUse)
                 {
                     loader.UnloadAt = double.PositiveInfinity;
                     continue;
@@ -215,7 +215,7 @@ namespace NextAsset.Loading
             for (int i = 0; i < m_Order.Count; i++)
             {
                 BundleLoader loader = m_Order[i];
-                if (loader.IsUnloaded || loader.ProviderCount > 0 || loader.DependentCount > 0 || loader.InFlightLoads > 0)
+                if (loader.IsUnloaded || loader.IsInUse)
                 {
                     continue;
                 }
@@ -232,8 +232,7 @@ namespace NextAsset.Loading
         {
             for (int i = 0; i < m_Order.Count; i++)
             {
-                if (!m_Order[i].IsUnloaded && m_Order[i].ProviderCount == 0 && m_Order[i].DependentCount == 0
-                    && m_Order[i].InFlightLoads == 0)
+                if (!m_Order[i].IsUnloaded && !m_Order[i].IsInUse)
                 {
                     m_Order[i].UnloadAt = 0.0;
                 }

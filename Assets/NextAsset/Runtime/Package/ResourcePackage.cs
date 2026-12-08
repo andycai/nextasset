@@ -242,25 +242,28 @@ namespace NextAsset.Loading
 
         public AssetHandle LoadAssetAsync(string address, Type assetType, int priority)
         {
-            var handle = new AssetHandle(address, priority);
-            Attach(ShareKeyOf(address, ELoadKind.Asset, assetType),
-                () => new AssetProvider(this, address, ELoadKind.Asset, assetType, priority), handle);
-            return handle;
+            return Load(new AssetHandle(address, priority), address, ELoadKind.Asset, assetType, priority);
         }
 
         public SubAssetsHandle LoadSubAssetsAsync(string address, Type assetType, int priority)
         {
-            var handle = new SubAssetsHandle(address, priority);
-            Attach(ShareKeyOf(address, ELoadKind.SubAssets, assetType),
-                () => new AssetProvider(this, address, ELoadKind.SubAssets, assetType, priority), handle);
-            return handle;
+            return Load(new SubAssetsHandle(address, priority), address, ELoadKind.SubAssets, assetType, priority);
         }
 
         public AllAssetsHandle LoadAllAssetsAsync(string address, int priority)
         {
-            var handle = new AllAssetsHandle(address, priority);
-            Attach(ShareKeyOf(address, ELoadKind.All, null),
-                () => new AssetProvider(this, address, ELoadKind.All, null, priority), handle);
+            return Load(new AllAssetsHandle(address, priority), address, ELoadKind.All, null, priority);
+        }
+
+        /// <summary>
+        /// 三种加载唯一的差别是句柄类型、加载种类与资源类型；共享键与提供者的构造只在这里写一次，
+        /// 免得某一支被改动后与另外两支语义分叉。
+        /// </summary>
+        private THandle Load<THandle>(THandle handle, string address, ELoadKind kind, Type assetType, int priority)
+            where THandle : HandleBase
+        {
+            Attach(ShareKeyOf(address, kind, assetType),
+                () => new AssetProvider(this, address, kind, assetType, priority), handle);
             return handle;
         }
 

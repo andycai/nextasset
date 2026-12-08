@@ -106,83 +106,70 @@ namespace NextAsset.Loading
 
         public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
-            // 包就绪判定基于包创建请求本身：请求为空或未产出包体一律判失败，调用方不得绕过。
-            AssetBundle bundle = bundleRequest?.Bundle;
-            if (bundle == null)
-            {
-                return new ImmediateRequest(priority, "包未就绪: " + loadName);
-            }
-
-            AssetBundleRequest native = assetType == null
-                ? bundle.LoadAssetAsync(loadName)
-                : bundle.LoadAssetAsync(loadName, assetType);
-            if (native == null)
-            {
-                return new ImmediateRequest(priority, "资源加载请求创建失败: " + loadName);
-            }
-
-            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
-            return new NativeRequest(native, EEngineResultKind.Asset, priority, null);
+            return LoadFromBundle(bundleRequest, loadName, assetType, priority, EEngineResultKind.Asset,
+                "包未就绪: " + loadName, "资源加载请求创建失败: " + loadName);
         }
 
         public IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
-            AssetBundle bundle = bundleRequest?.Bundle;
-            if (bundle == null)
-            {
-                return new ImmediateRequest(priority, "包未就绪: " + loadName);
-            }
-
-            AssetBundleRequest native = assetType == null
-                ? bundle.LoadAssetWithSubAssetsAsync(loadName)
-                : bundle.LoadAssetWithSubAssetsAsync(loadName, assetType);
-            if (native == null)
-            {
-                return new ImmediateRequest(priority, "子资源加载请求创建失败: " + loadName);
-            }
-
-            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
-            return new NativeRequest(native, EEngineResultKind.SubAssets, priority, null);
+            return LoadFromBundle(bundleRequest, loadName, assetType, priority, EEngineResultKind.SubAssets,
+                "包未就绪: " + loadName, "子资源加载请求创建失败: " + loadName);
         }
 
         public IEngineRequest LoadAll(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
         {
+            return LoadFromBundle(bundleRequest, loadName, assetType, priority, EEngineResultKind.All,
+                "包未就绪: 全部资源", "全部资源加载请求创建失败");
+        }
+
+        /// <summary>
+        /// 三种加载共用的骨架：判包就绪、调对应的引擎接口、透传优先级、包装成请求。
+        /// 失败文案由调用方给，保持对外错误消息一字不改。
+        /// </summary>
+        private static IEngineRequest LoadFromBundle(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority,
+            EEngineResultKind kind, string bundleMissing, string createFailed)
+        {
+            // 包就绪判定基于包创建请求本身：请求为空或未产出包体一律判失败，调用方不得绕过。
             AssetBundle bundle = bundleRequest?.Bundle;
             if (bundle == null)
             {
-                return new ImmediateRequest(priority, "包未就绪: 全部资源");
+                return new ImmediateRequest(priority, bundleMissing);
             }
 
-            AssetBundleRequest native = assetType == null
-                ? bundle.LoadAllAssetsAsync()
-                : bundle.LoadAllAssetsAsync(assetType);
+            AssetBundleRequest native;
+            switch (kind)
+            {
+                case EEngineResultKind.Asset:
+                    native = assetType == null ? bundle.LoadAssetAsync(loadName) : bundle.LoadAssetAsync(loadName, assetType);
+                    break;
+                case EEngineResultKind.SubAssets:
+                    native = assetType == null
+                        ? bundle.LoadAssetWithSubAssetsAsync(loadName)
+                        : bundle.LoadAssetWithSubAssetsAsync(loadName, assetType);
+                    break;
+                default:
+                    native = assetType == null ? bundle.LoadAllAssetsAsync() : bundle.LoadAllAssetsAsync(assetType);
+                    break;
+            }
+
             if (native == null)
             {
-                return new ImmediateRequest(priority, "全部资源加载请求创建失败");
+                return new ImmediateRequest(priority, createFailed);
             }
 
             EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleRequest.priority
-            return new NativeRequest(native, EEngineResultKind.All, priority, null);
+            return new NativeRequest(native, kind, priority, null);
         }
 
         public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)
         {
-            UnityEngine.AsyncOperation native = SceneManager.LoadSceneAsync(scenePath, mode);
-            if (native == null)
-            {
-                return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
-            }
-
-            EnginePriority.Apply(native, priority); // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
-            return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
+            return SceneRequests.Load(scenePath, mode, priority);
         }
 
         public void UnloadScene(Scene scene)
         {
-            if (scene.IsValid() && scene.isLoaded)
-            {
-                SceneManager.UnloadSceneAsync(scene);
-            }
+            SceneRequests.Unload(scene);
         }
 
         /// <summary>真正释放本机包体：延迟卸载若只清托管标志，本机包与其已加载资源内存不会回收。</summary>
@@ -202,6 +189,32 @@ namespace NextAsset.Loading
     /// 没有图形设备时（批处理 -nographics、无显卡服务器）引擎没有加载线程优先级可言，
     /// 直接写 priority 会触发原生断言「Undefined thread priority」；此时跳过赋值，语义等价。
     /// </summary>
+    /// <summary>
+    /// 场景加载与卸载：两个引擎实现在这两步上完全一样，放在一处就只可能有一套语义。
+    /// </summary>
+    internal static class SceneRequests
+    {
+        public static IEngineRequest Load(string scenePath, LoadSceneMode mode, int priority)
+        {
+            UnityEngine.AsyncOperation native = SceneManager.LoadSceneAsync(scenePath, mode);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
+            }
+
+            EnginePriority.Apply(native, priority); // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
+            return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
+        }
+
+        public static void Unload(Scene scene)
+        {
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.UnloadSceneAsync(scene);
+            }
+        }
+    }
+
     internal static class EnginePriority
     {
         // 每条请求都查一次 SystemInfo 没有必要：设备类型在进程内不变。
@@ -502,22 +515,12 @@ namespace NextAsset.Loading
 
         public IEngineRequest LoadScene(string scenePath, LoadSceneMode mode, int priority)
         {
-            UnityEngine.AsyncOperation native = SceneManager.LoadSceneAsync(scenePath, mode);
-            if (native == null)
-            {
-                return new ImmediateRequest(priority, "场景加载请求创建失败: " + scenePath);
-            }
-
-            EnginePriority.Apply(native, priority); // 优先级透传：本机场景加载 UnityEngine.AsyncOperation.priority
-            return new NativeRequest(native, EEngineResultKind.Scene, priority, scenePath);
+            return SceneRequests.Load(scenePath, mode, priority);
         }
 
         public void UnloadScene(Scene scene)
         {
-            if (scene.IsValid() && scene.isLoaded)
-            {
-                SceneManager.UnloadSceneAsync(scene);
-            }
+            SceneRequests.Unload(scene);
         }
 
         /// <summary>编辑器模拟不产生包体，故无可释放的本机包。</summary>
