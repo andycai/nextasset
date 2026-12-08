@@ -1,6 +1,5 @@
 using System;
 using System.Text;
-using NextAsset.Manifest;
 using NextAsset.Utility;
 using NUnit.Framework;
 
@@ -12,7 +11,7 @@ namespace NextAsset.Manifest.Tests
         [Test]
         public void DirectManifest_RejectsDuplicateAddress()
         {
-            Assert.Throws<ArgumentException>(() => new PackageManifest(4, "pkg", "1",
+            Assert.Throws<ArgumentException>(() => new PackageManifest(PackageManifest.CurrentFormatVersion, "pkg", "1",
                 new[] { new AssetEntry("A", 0, "a", null), new AssetEntry("a", 0, "b", null) },
                 new[] { new BundleEntry("core", "h", 1, null, null) }));
         }
@@ -23,7 +22,7 @@ namespace NextAsset.Manifest.Tests
             var dependencies = new[] { 1 };
             var asset = new AssetEntry("a", 0, "a", dependencies);
             var assets = new[] { asset };
-            var manifest = new PackageManifest(4, "pkg", "1", assets,
+            var manifest = new PackageManifest(PackageManifest.CurrentFormatVersion, "pkg", "1", assets,
                 new[] { new BundleEntry("core", "h", 1, new[] { "a" }, new string[0]),
                     new BundleEntry("dep", "h2", 1, new string[0], new string[0]) });
             assets[0] = null;
@@ -46,7 +45,7 @@ namespace NextAsset.Manifest.Tests
         public void InvalidManifestBytes_ReturnFailureWithoutThrowing(string kind)
         {
             var writer = new BufferWriter();
-            writer.WriteInt32(4);
+            writer.WriteInt32(PackageManifest.CurrentFormatVersion);
             writer.WriteString(kind == "unsafe-header" ? "../outside" : "pkg");
             writer.WriteString("1");
             writer.WriteInt32((int)EFileNameStyle.BundleName);
@@ -125,52 +124,6 @@ namespace NextAsset.Manifest.Tests
                 CollectionAssert.AreEqual(expected.AssetAddresses, actual.AssetAddresses);
                 CollectionAssert.AreEqual(expected.Tags, actual.Tags);
             }
-        }
-
-        // v4 末尾的原生文件段（含条目）仍能读入，条目丢弃，资源与包不受影响。
-        // 判定点是「丢弃而不报错」：撑掉读取端的丢弃块，这条会以「清单含多余尾部字节」变红。
-        // 历史产物里真有这种条目（v4 引入到原生文件能力移除之间），同版本号下不能判成损坏。
-        [Test]
-        public void V4_LegacyRawSection_IsReadAndDropped()
-        {
-            var writer = new BufferWriter();
-            writer.WriteInt32(PackageManifest.CurrentFormatVersion);
-            writer.WriteString("pkg");
-            writer.WriteString("1.0.0");
-            writer.WriteInt32((int)EFileNameStyle.BundleName);
-            writer.WriteInt32(1);
-            writer.WriteString("hotfixdll");
-            writer.WriteInt32(0);
-            writer.WriteString("hotfixdll");
-            writer.WriteString("Assets/Game.Res/HotUpdate/hotfix.dll.bytes");
-            writer.WriteInt32(0);
-            writer.WriteInt32(1);
-            writer.WriteString("core");
-            writer.WriteString("h");
-            writer.WriteUInt32(0u);
-            writer.WriteInt64(4L);
-            writer.WriteInt32(1);
-            writer.WriteString("hotfixdll");
-            writer.WriteInt32(0);
-
-            // 旧产物：末尾带两个原生文件条目（该能力已移除，条目已无读路径）。
-            writer.WriteInt32(2);
-            for (int i = 0; i < 2; i++)
-            {
-                writer.WriteString("raw" + i);
-                writer.WriteString("raw" + i + ".bytes");
-                writer.WriteInt64(4L);
-                writer.WriteUInt32(0u);
-            }
-
-            Assert.IsTrue(ManifestDeserializer.TryRead(
-                writer.ToArray(),
-                new ManifestReadOptions { VerifyIntegrity = false },
-                out PackageManifest manifest,
-                out string error), error);
-            Assert.AreEqual(1, manifest.Assets.Count);
-            Assert.AreEqual(1, manifest.Bundles.Count);
-            Assert.AreEqual("core", manifest.Bundles[0].BundleName);
         }
 
         // T-02 DoD：同一对象重复写入得到字节相等的两次结果。

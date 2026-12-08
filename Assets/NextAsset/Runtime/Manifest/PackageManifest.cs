@@ -8,7 +8,7 @@ namespace NextAsset.Manifest
     public sealed class PackageManifest
     {
         /// <summary>当前实现写出、且读取端唯一接受的格式版本；读到其它版本一律失败。</summary>
-        public const int CurrentFormatVersion = 4;
+        public const int CurrentFormatVersion = 5;
 
         private readonly Dictionary<string, AssetEntry> m_AssetsByAddress = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);
         private readonly Dictionary<string, BundleEntry> m_BundlesByName = new Dictionary<string, BundleEntry>(StringComparer.Ordinal);

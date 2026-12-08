@@ -67,9 +67,6 @@ namespace NextAsset.Manifest
                 WriteStringArray(writer, bundle.Tags);
             }
 
-            // 末尾是已移除的原生文件计数位，恒写 0。删掉它要抬版本号，而抬版本号会让已发布的
-            // 清单全部失效；一个 Int32 换一次全量重建，不划算。
-            writer.WriteInt32(0);
 
             return IntegrityCheck.Wrap(writer.ToArray());
         }

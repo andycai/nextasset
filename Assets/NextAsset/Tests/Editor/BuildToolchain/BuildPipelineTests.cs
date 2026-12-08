@@ -621,52 +621,24 @@ namespace NextAsset.BuildToolchain.Tests
             }
         }
 
-        // 清单只保留一个版本：v1/v2/v3 的历史产物必须被拒绝，不再降级猜测字段。
-        // v1 缺包内加载键，按展示名补齐会让同名资源取错，读得下去比读不下去更危险。
-        [Test]
-        public void ManifestDeserializer_RejectsLegacyVersions()
-        {
-            AssertLegacyRejected(LegacyV1Bytes(), "v1");
-
-            foreach (int version in new[] { 2, 3 })
-            {
-                var writer = new BufferWriter();
-                writer.WriteInt32(version);
-                writer.WriteString("core");
-                writer.WriteString("1.0.0");
-                AssertLegacyRejected(IntegrityCheck.Wrap(writer.ToArray()), "v" + version);
-            }
-        }
-
-        private static void AssertLegacyRejected(byte[] bytes, string label)
-        {
-            Assert.IsFalse(
-                ManifestDeserializer.TryRead(bytes, ManifestReadOptions.Default, out PackageManifest loaded, out string error),
-                label + " 清单必须被拒绝");
-            Assert.IsNull(loaded, "拒绝时不得返回半填充清单");
-            StringAssert.Contains("不支持的清单格式版本", error);
-        }
-
-        // v1 完整布局：版本 1 / 包名 / 包版本 / 资源条目（无包内加载键）/ 包条目（无 CRC、有原生文件表计数）。
-        private static byte[] LegacyV1Bytes()
+        // 清单只保留一个版本：任何不等于当前版本号的产物都必须被拒绝，不做降级猜测字段。
+        // 读得下去比读不下去更危险：旧布局缺字段，按展示名补齐会让同名资源取错。
+        [TestCase(-1)]
+        [TestCase(0)]
+        [TestCase(4)]
+        public void ManifestDeserializer_RejectsForeignVersion(int version)
         {
             var writer = new BufferWriter();
-            writer.WriteInt32(1);
+            writer.WriteInt32(version);
             writer.WriteString("core");
             writer.WriteString("1.0.0");
-            writer.WriteInt32(1);
-            writer.WriteString("a");
-            writer.WriteInt32(0);
-            writer.WriteString("a.png");
-            writer.WriteInt32(0);
-            writer.WriteInt32(1);
-            writer.WriteString("a");
-            writer.WriteString("hash");
-            writer.WriteInt64(12L);
-            writer.WriteInt32(0);
-            writer.WriteInt32(0);
 
-            return IntegrityCheck.Wrap(writer.ToArray());
+            byte[] bytes = IntegrityCheck.Wrap(writer.ToArray());
+            Assert.IsFalse(
+                ManifestDeserializer.TryRead(bytes, ManifestReadOptions.Default, out PackageManifest loaded, out string error),
+                "版本 " + version + " 的清单必须被拒绝");
+            Assert.IsNull(loaded, "拒绝时不得返回半填充清单");
+            StringAssert.Contains("不支持的清单格式版本", error);
         }
 
         // 多收集包：按包名只收集该包的组，包与包之间互不串味。
