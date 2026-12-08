@@ -10,9 +10,10 @@ namespace NextAsset.Editor.Build
         public const string AssetBundleName = "AssetBundle";
         public const string ScriptableBundleName = "ScriptableBundle";
         public const string EditorSimulateName = "EditorSimulate";
-        public const string DefaultName = AssetBundleName;
+        public const string DefaultName = ScriptableBundleName;
 
-        private static readonly string[] s_Names = { AssetBundleName, ScriptableBundleName, EditorSimulateName };
+        // 顺序即窗口下拉顺序：默认管线排第一位，EditorUi 按名字找不到时回落 0 才不会选成别的。
+        private static readonly string[] s_Names = { ScriptableBundleName, AssetBundleName, EditorSimulateName };
 
         public static IReadOnlyList<string> Names => s_Names;
 

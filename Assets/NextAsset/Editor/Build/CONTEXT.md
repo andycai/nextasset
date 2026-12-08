@@ -2,7 +2,7 @@
 
 ## 术语
 
-- **构建管线**：`IBuildPipeline` 的实现，输入 `BuildParameters`、输出 `BuildResult`；当前有 `AssetBundle`（内置 `BuildPipeline.BuildAssetBundles`）、`ScriptableBundle`（可脚本化构建管线 `ContentPipeline`）与 `EditorSimulate` 三条，清单集中在 `BuildPipelineCatalog`，不做反射发现。两条真机管线共用 `AssetBundleBuildPipeline` 的阶段骨架，只在构造时注入不同写出口，因此清理、交付、清单、报告与首包拷贝行为完全一致。
+- **构建管线**：`IBuildPipeline` 的实现，输入 `BuildParameters`、输出 `BuildResult`；当前有 `AssetBundle`（内置 `BuildPipeline.BuildAssetBundles`）、`ScriptableBundle`（可脚本化构建管线 `ContentPipeline`）与 `EditorSimulate` 三条，默认 `ScriptableBundle`（新建构建设置与窗口索引回落都落在它上面），`AssetBundle` 保留为对比与回退；清单集中在 `BuildPipelineCatalog`，不做反射发现。两条真机管线共用 `AssetBundleBuildPipeline` 的阶段骨架，只在构造时注入不同写出口，因此清理、交付、清单、报告与首包拷贝行为完全一致。
 - **构建报告**：`BuildReport`，一次成功构建的 JSON 快照（`{包名}_{版本}.report`），供 Reporter 窗口与外部工具读取，不参与运行时行为。
 - **包根目录**：`Bundles/<平台>/<包名>`；其下 `OutputCache` 放引擎中间产物，`<版本>` 放交付产物。
 - **交付目录**：包根下的 `<版本>` 目录，包体、清单、可读 JSON、版本记录、包哈希与报告都在这里。

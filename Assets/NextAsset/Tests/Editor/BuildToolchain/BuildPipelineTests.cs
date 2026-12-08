@@ -228,6 +228,24 @@ namespace NextAsset.BuildToolchain.Tests
             }
         }
 
+        // 默认管线是 SBP：新建构建设置、以及窗口按名字索引失败回落 0 时，都必须落在它上面。
+        [Test]
+        public void BuildPipelineCatalog_DefaultsToScriptableBundle()
+        {
+            Assert.AreEqual(BuildPipelineCatalog.ScriptableBundleName, BuildPipelineCatalog.DefaultName);
+            Assert.AreEqual(BuildPipelineCatalog.DefaultName, BuildPipelineCatalog.Names[0], "默认管线必须排在第一位，窗口索引找不到名字时回落到 0");
+
+            var settings = ScriptableObject.CreateInstance<BuildSettings>();
+            try
+            {
+                Assert.AreEqual(BuildPipelineCatalog.ScriptableBundleName, settings.PipelineName, "新建构建设置的管线默认值");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(settings);
+            }
+        }
+
         // 引擎会按自身规则补出计划外的包（例如内置着色器单包）：只比对产物会漏掉这一类，必须比对引擎自报集合。
         [Test]
         public void AssetBundlePipeline_RejectsEngineBundleOutsidePlan()

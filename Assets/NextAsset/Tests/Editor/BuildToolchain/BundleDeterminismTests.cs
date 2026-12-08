@@ -39,16 +39,31 @@ namespace NextAsset.BuildToolchain.Tests
         [Test]
         public void TwoConsecutiveBuilds_ProduceIdenticalBundleFiles()
         {
+            AssertTwoBuildsAreIdentical(new AssetBundlePayloadWriter(
+                EditorUserBuildSettings.activeBuildTarget,
+                EBundleCompression.LZ4,
+                EFileNameStyle.HashName,
+                forceRebuild: true));
+        }
+
+        // 默认管线是 SBP（可脚本化构建管线），所以确定性不能只由内置管线的用例代表。
+        [Test]
+        public void TwoConsecutiveScriptableBuilds_ProduceIdenticalBundleFiles()
+        {
+            AssertTwoBuildsAreIdentical(new ScriptableBundlePayloadWriter(
+                EditorUserBuildSettings.activeBuildTarget,
+                EBundleCompression.LZ4,
+                EFileNameStyle.HashName,
+                forceRebuild: true));
+        }
+
+        private static void AssertTwoBuildsAreIdentical(IBundlePayloadWriter writer)
+        {
             string firstDirectory = NewOutputDirectory();
             string secondDirectory = NewOutputDirectory();
             try
             {
                 var bundles = new[] { new CollectedBundle("det.bundle", new[] { FixturePath }, Array.Empty<string>()) };
-                var writer = new AssetBundlePayloadWriter(
-                    EditorUserBuildSettings.activeBuildTarget,
-                    EBundleCompression.LZ4,
-                    EFileNameStyle.HashName,
-                    forceRebuild: true);
 
                 BundleWriteResult first = writer.WriteAll(bundles, firstDirectory);
                 BundleWriteResult second = writer.WriteAll(bundles, secondDirectory);

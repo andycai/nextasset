@@ -3276,7 +3276,7 @@ long GetLastWriteTimeUtcTicks(string assetPath);
 | `PackageName` | `core` | 同时是收集包名；空串回落默认 |
 | `PackageVersion` | `1.0.0` | 产物目录名与文件名的一部分 |
 | `OutputDirectory` | 空 | 包根目录；空时用 `Bundles/<平台>/<包名>` |
-| `PipelineName` | `AssetBundle` | `AssetBundle` 或 `EditorSimulate` |
+| `PipelineName` | `ScriptableBundle` | `ScriptableBundle`（默认）/ `AssetBundle` / `EditorSimulate` |
 | `Note` | 空 | 只写进构建报告 |
 | `Compression` | `LZ4` | `LZ4` / `LZMA` / `Uncompressed` |
 | `FileNameStyle` | `HashName` | 包体命名样式；越界值回落 `HashName` |
@@ -3382,7 +3382,14 @@ bool HasAnyTag(string[] bundleTags, string[] wanted);
 - 有未保存场景：`存在未保存的场景，请先保存后再构建`。
 - 收集失败、输出目录为空、包版本为空、打包失败、清单回读失败、按标签拷贝但标签为空。
 
-#### 11.10.2 `EditorSimulate` 管线
+#### 11.10.2 `ScriptableBundle` 管线（默认）
+
+`ScriptableBundle` 与 `AssetBundle` 共用 `AssetBundleBuildPipeline` 的全部阶段与前置失败条件，只在构造时注入不同的写出口：`BuildPipelineRunner` 调 `ScriptableBundlePayloadWriter`，即可脚本化构建管线 `ContentPipeline.BuildAssetBundles`（`DefaultBuildTasks.Preset.AssetBundleCompatible`）。
+
+- `ClearBuildCache` 打开时写出口收到 `forceRebuild`：先 `BuildCache.PurgeCache(false)` 再构建；关闭时引擎缓存命中。
+- 不产出 `.manifest` 边车，交付目录布局、清单与报告与 11.10.1 相同。
+
+#### 11.10.3 `EditorSimulate` 管线
 
 `EditorSimulateBuildPipeline` 只做两件事：
 
@@ -3397,7 +3404,7 @@ Library/NextAsset/SimulateManifest/<包名>.nasim
 
 缓存命中时直接复用；资源时间戳全部一致才算命中，空时间戳集合视为失效。
 
-#### 11.10.3 目录布局
+#### 11.10.4 目录布局
 
 ```text
 <包根>/                                 默认 Bundles/<平台>/<包名>
@@ -3436,7 +3443,7 @@ Assets/StreamingAssets/NextAsset/<包名>/
 
 `RemoteService` 只拼这三个层级：版本、清单、包体。可读 JSON、构建报告与两份文本报告不需要上传。
 
-#### 11.10.4 `BuildPaths`
+#### 11.10.5 `BuildPaths`
 
 | 成员 | 说明 |
 |---|---|
