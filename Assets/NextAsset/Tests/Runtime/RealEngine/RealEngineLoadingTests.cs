@@ -35,6 +35,10 @@ namespace NextAsset.Loading.PlayMode.Tests
         private static string EncryptedFixtureRoot => Path.Combine(
             Path.GetDirectoryName(Application.dataPath), "Bundles", "NextAssetTestFixtures", "RealEngineEncrypted");
 
+        /// <summary>默认管线的夹具根目录：默认管线改成 ScriptableBundle 后，真加载必须有它自己的产物。</summary>
+        private static string ScriptedFixtureRoot => Path.Combine(
+            Path.GetDirectoryName(Application.dataPath), "Bundles", "NextAssetTestFixtures", "RealEngineScripted");
+
         /// <summary>交付目录：构建管线把清单、版本记录与包体都写在这里。</summary>
         private static string FixtureDirectory => Path.Combine(FixtureRoot, PackageVersion);
 
@@ -42,16 +46,21 @@ namespace NextAsset.Loading.PlayMode.Tests
 
         private static string EncryptedFixtureDirectory => Path.Combine(EncryptedFixtureRoot, PackageVersion);
 
+        private static string ScriptedFixtureDirectory => Path.Combine(ScriptedFixtureRoot, PackageVersion);
+
         public void Setup()
         {
 #if UNITY_EDITOR
             try
             {
                 CleanFixture();
-                BuildFixture(FixtureRoot, null);
+                BuildFixture(FixtureRoot, null, BuildPipelineCatalog.AssetBundleName);
 
                 // 加密夹具：构建期加密 + 运行期解密必须成对，否则包体无法被引擎识别。
-                BuildFixture(EncryptedFixtureRoot, new XorEncryptor(XorKey));
+                BuildFixture(EncryptedFixtureRoot, new XorEncryptor(XorKey), BuildPipelineCatalog.AssetBundleName);
+
+                // 默认管线夹具：同一份资源走 ScriptableBundle 再产一份，用于真加载与产物对比。
+                BuildFixture(ScriptedFixtureRoot, null, BuildPipelineCatalog.DefaultName);
             }
             catch (Exception exception)
             {
@@ -77,11 +86,16 @@ namespace NextAsset.Loading.PlayMode.Tests
             {
                 Directory.Delete(EncryptedFixtureRoot, true);
             }
+
+            if (Directory.Exists(ScriptedFixtureRoot))
+            {
+                Directory.Delete(ScriptedFixtureRoot, true);
+            }
         }
 
 #if UNITY_EDITOR
-        /// <summary>用真实收集与构建管线产出一个夹具；encryptor 为空表示不加密。</summary>
-        private static void BuildFixture(string root, IBundleEncryptor encryptor)
+        /// <summary>用指定的真机管线产出一个夹具；encryptor 为空表示不加密。</summary>
+        private static void BuildFixture(string root, IBundleEncryptor encryptor, string pipelineName)
         {
             CollectorConfig config = ScriptableObject.CreateInstance<CollectorConfig>();
             CollectGroup group = config.AddGroup("duplicates");
@@ -109,8 +123,8 @@ namespace NextAsset.Loading.PlayMode.Tests
                 BundleEncryptor = encryptor,
             };
 
-            BuildResult result = BuildRunner.Run(parameters, BuildPipelineCatalog.AssetBundleName);
-            Assert.IsTrue(result.Success, "夹具构建失败：" + result.ErrorMessage);
+            BuildResult result = BuildRunner.Run(parameters, pipelineName);
+            Assert.IsTrue(result.Success, "夹具构建失败（" + pipelineName + "）：" + result.ErrorMessage);
             Assert.IsNotNull(result.Manifest, "夹具构建未产出清单");
         }
 #endif
@@ -328,6 +342,117 @@ namespace NextAsset.Loading.PlayMode.Tests
 
             handle.Release();
             package.Destroy();
+        }
+
+        // 默认管线（ScriptableBundle）产出的包体必须能被引擎打开，且清单里的包内键确实在包内。
+        // 这条不依赖任何替身：夹具由真构建产出，这里只读磁盘并调引擎。
+        [Test]
+        public void AC6_DefaultPipeline_ProducesBundlesWhoseKeysMatchManifest()
+        {
+            Assert.AreEqual(
+                BuildPipelineCatalog.ScriptableBundleName,
+                BuildPipelineCatalog.DefaultName,
+                "夹具根目录 RealEngineScripted 只对默认管线有意义");
+
+            PackageManifest manifest = LoadManifestFrom(ScriptedFixtureDirectory, out string directory);
+            Assert.IsNotEmpty(manifest.Bundles, "默认管线夹具应至少产出一个包体");
+            Assert.IsNotEmpty(manifest.Assets, "默认管线夹具应至少包含一个资源");
+
+            for (int i = 0; i < manifest.Bundles.Count; i++)
+            {
+                string bundlePath = Path.Combine(directory, manifest.Bundles[i].GetFileName(manifest.OutputNameStyle));
+                Assert.IsTrue(File.Exists(bundlePath), "清单登记的包体不存在：" + bundlePath);
+
+                AssetBundle bundle = AssetBundle.LoadFromFile(bundlePath);
+                Assert.IsNotNull(bundle, "默认管线产出的包体无法被引擎打开：" + bundlePath);
+                try
+                {
+                    string[] keys = bundle.GetAllAssetNames();
+                    Assert.IsNotEmpty(keys, "包体内没有资源键：" + bundlePath);
+                    for (int a = 0; a < manifest.Assets.Count; a++)
+                    {
+                        if (manifest.Assets[a].BundleIndex != i)
+                        {
+                            continue;
+                        }
+
+                        string loadKey = manifest.Assets[a].AssetPath;
+                        Assert.IsTrue(Array.IndexOf(keys, loadKey) >= 0,
+                            "清单包内键 '" + loadKey + "' 不在包体资源键里：[" + string.Join(", ", keys) + "]");
+                    }
+                }
+                finally
+                {
+                    bundle.Unload(true);
+                }
+            }
+        }
+
+        // 默认管线的产物必须能走完运行时的整条加载链（清单 → 包体 → 资源），而不只是「能被引擎打开」。
+        [UnityTest]
+        public IEnumerator AC7_DefaultPipeline_LoadsThroughResourcePackage()
+        {
+            PackageManifest manifest = LoadManifestFrom(ScriptedFixtureDirectory, out string directory);
+            var files = new BuiltinFileAccess(directory);
+            var package = new ResourcePackage("scripted", EPackageMode.Offline, manifest, files, null, null,
+                LoadingSettings.Default);
+
+            string addressA = manifest.Assets[0].Address;
+            string addressB = manifest.Assets[1].Address;
+            AssetHandle a = package.LoadAssetAsync(addressA, typeof(Texture2D), 100);
+            AssetHandle b = package.LoadAssetAsync(addressB, typeof(Texture2D), 100);
+            yield return Pump(package, a, b);
+
+            Assert.IsTrue(a.IsSucceeded, a.Error);
+            Assert.IsTrue(b.IsSucceeded, b.Error);
+            Assert.IsNotNull(a.Asset);
+            Assert.IsNotNull(b.Asset);
+            Assert.AreNotSame(a.Asset, b.Asset, "同名资源在默认管线产物里也必须各自解析");
+
+            a.Release();
+            b.Release();
+            package.Destroy();
+        }
+
+        // 两条真机管线对同一份输入应给出同一套包名与地址：这是「产物可互换」对外的部分，
+        // 字节不可能逐字相等（各自序列化不同），但清单契约必须一致。
+        [Test]
+        public void AC8_BothPipelines_AgreeOnBundleNamesAndAddresses()
+        {
+            PackageManifest builtin = LoadFixtureManifest(out _);
+            PackageManifest scripted = LoadManifestFrom(ScriptedFixtureDirectory, out _);
+
+            var builtinBundles = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < builtin.Bundles.Count; i++)
+            {
+                builtinBundles.Add(builtin.Bundles[i].BundleName);
+            }
+
+            var scriptedBundles = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < scripted.Bundles.Count; i++)
+            {
+                scriptedBundles.Add(scripted.Bundles[i].BundleName);
+            }
+
+            builtinBundles.Sort(StringComparer.Ordinal);
+            scriptedBundles.Sort(StringComparer.Ordinal);
+            CollectionAssert.AreEqual(builtinBundles, scriptedBundles, "两条管线的包名集合必须一致");
+
+            var builtinAddresses = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < builtin.Assets.Count; i++)
+            {
+                builtinAddresses.Add(builtin.Assets[i].Address);
+            }
+
+            var scriptedAddresses = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < scripted.Assets.Count; i++)
+            {
+                scriptedAddresses.Add(scripted.Assets[i].Address);
+            }
+
+            builtinAddresses.Sort(StringComparer.Ordinal);
+            scriptedAddresses.Sort(StringComparer.Ordinal);
+            CollectionAssert.AreEqual(builtinAddresses, scriptedAddresses, "两条管线的地址集合必须一致");
         }
 
         private static IEnumerator PumpUntil(ResourcePackage package, Func<bool> condition)
