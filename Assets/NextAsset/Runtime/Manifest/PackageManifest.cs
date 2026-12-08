@@ -7,14 +7,8 @@ namespace NextAsset.Manifest
     /// <summary>清单容器：格式版本、包名、包版本、包体命名样式、资源数组与包数组，并建立运行时索引。</summary>
     public sealed class PackageManifest
     {
-        /// <summary>当前实现写出的格式版本；读取到更高版本一律失败。</summary>
+        /// <summary>当前实现写出、且读取端唯一接受的格式版本；读到其它版本一律失败。</summary>
         public const int CurrentFormatVersion = 4;
-
-        /// <summary>
-        /// 仍可读取的最小格式版本：v1 没有命名样式与 CRC32 字段，按 BundleName 与 0 补齐；
-        /// v1/v2 的资源条目没有独立的包内加载键，按展示名补齐（它们的历史产物必须重新构建）。
-        /// </summary>
-        public const int MinSupportedFormatVersion = 1;
 
         private readonly Dictionary<string, AssetEntry> m_AssetsByAddress = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);
         private readonly Dictionary<string, BundleEntry> m_BundlesByName = new Dictionary<string, BundleEntry>(StringComparer.Ordinal);
@@ -28,6 +22,12 @@ namespace NextAsset.Manifest
             BundleEntry[] bundles,
             EFileNameStyle outputNameStyle = EFileNameStyle.BundleName)
         {
+            if (formatVersion != CurrentFormatVersion)
+            {
+                throw new ArgumentException(
+                    "清单格式版本必须是 " + CurrentFormatVersion + "，收到 " + formatVersion, nameof(formatVersion));
+            }
+
             FormatVersion = formatVersion;
             PackageName = packageName ?? string.Empty;
             PackageVersion = packageVersion ?? string.Empty;
@@ -47,7 +47,7 @@ namespace NextAsset.Manifest
 
         public string PackageVersion { get; }
 
-        /// <summary>包体命名样式；旧清单没有该字段时按 BundleName 处理。</summary>
+        /// <summary>包体命名样式，决定运行期派生出的包体文件名。</summary>
         public EFileNameStyle OutputNameStyle { get; }
 
         private readonly ReadOnlyCollection<AssetEntry> m_Assets;

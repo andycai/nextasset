@@ -127,10 +127,10 @@ namespace NextAsset.Manifest.Tests
             }
         }
 
-        // 兼容：v4 产物末尾的原生文件段（含条目）仍能读入，条目丢弃，资源与包不受影响。
-        // 判定点是「丢弃而不报错」：撑掉读取端的丢弃块，这条会以「清单含多余尾部字节」变红。
+        // 清单只保留一个版本：末尾的原生文件计数位是恒 0 的占位，读到非 0 说明字节不是本版本写的。
+        // 判定点是「拒收而不静默丢弃」：恢复跳过逻辑，这条会以「读成功」变红。
         [Test]
-        public void V4_LegacyRawSection_IsReadAndDropped()
+        public void NonZeroRawFileCount_IsRejected()
         {
             var writer = new BufferWriter();
             writer.WriteInt32(PackageManifest.CurrentFormatVersion);
@@ -152,7 +152,7 @@ namespace NextAsset.Manifest.Tests
             writer.WriteString("hotfixdll");
             writer.WriteInt32(0);
 
-            // 旧产物：末尾带两个原生文件条目（该能力已移除）。
+            // 旧产物：末尾带两个原生文件条目（该能力已移除，布局位置被占位计数取代）。
             writer.WriteInt32(2);
             for (int i = 0; i < 2; i++)
             {
@@ -162,14 +162,13 @@ namespace NextAsset.Manifest.Tests
                 writer.WriteUInt32(0u);
             }
 
-            Assert.IsTrue(ManifestDeserializer.TryRead(
+            Assert.IsFalse(ManifestDeserializer.TryRead(
                 writer.ToArray(),
                 new ManifestReadOptions { VerifyIntegrity = false },
                 out PackageManifest manifest,
-                out string error), error);
-            Assert.AreEqual(1, manifest.Assets.Count);
-            Assert.AreEqual(1, manifest.Bundles.Count);
-            Assert.AreEqual("core", manifest.Bundles[0].BundleName);
+                out string error));
+            Assert.IsNull(manifest);
+            StringAssert.Contains("原生文件", error);
         }
 
         // T-02 DoD：同一对象重复写入得到字节相等的两次结果。
@@ -220,17 +219,22 @@ namespace NextAsset.Manifest.Tests
             Assert.IsNull(missingBundle);
         }
 
-        // AC-4 / REQ-4：读取到不支持的更高格式版本时明确失败。
+        // AC-4 / REQ-4：版本号不是 CurrentFormatVersion 时明确失败，构造与读取两侧都拦。
         [Test]
-        public void AC4_UnsupportedHigherFormatVersion_Fails()
+        public void AC4_UnsupportedFormatVersion_Fails()
         {
-            var unsupported = new PackageManifest(
+            Assert.Throws<ArgumentException>(() => new PackageManifest(
                 PackageManifest.CurrentFormatVersion + 1, "pkg", "1.0.0",
                 new[] { new AssetEntry("a", 0, "a", new int[0]) },
-                new[] { new BundleEntry("core", "h", 1L, new[] { "a" }, new string[0]) });
-            byte[] bytes = ManifestSerializer.ToBytes(unsupported);
+                new[] { new BundleEntry("core", "h", 1L, new[] { "a" }, new string[0]) }));
 
-            Assert.IsFalse(ManifestDeserializer.TryRead(bytes, ManifestReadOptions.Default, out PackageManifest manifest, out string error));
+            byte[] bytes = ManifestSerializer.ToBytes(BuildManifest());
+            // 直接把首字段改成未来版本：库完整性校验会先拦，故关闭校验只看版本判定。
+            byte[] future = (byte[])bytes.Clone();
+            for (int i = 0; i < 4; i++) future[i] = (byte)((PackageManifest.CurrentFormatVersion + 1) >> (8 * i));
+
+            Assert.IsFalse(ManifestDeserializer.TryRead(
+                future, new ManifestReadOptions { VerifyIntegrity = false }, out PackageManifest manifest, out string error));
             Assert.IsNull(manifest);
             StringAssert.Contains("版本", error);
         }

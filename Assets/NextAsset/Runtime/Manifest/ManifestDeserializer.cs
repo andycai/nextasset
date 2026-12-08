@@ -3,7 +3,7 @@ using NextAsset.Utility;
 
 namespace NextAsset.Manifest
 {
-    /// <summary>清单二进制读取：首字段为格式版本；任何越界、长度不符或高版本一律失败且不返回部分填充对象。</summary>
+    /// <summary>清单二进制读取：首字段为格式版本；只接受当前版本，任何越界、长度不符或版本不符一律失败且不返回部分填充对象。</summary>
     public static class ManifestDeserializer
     {
         public static bool TryRead(byte[] data, ManifestReadOptions options, out PackageManifest manifest, out string error)
@@ -55,11 +55,10 @@ namespace NextAsset.Manifest
                 return false;
             }
 
-            if (formatVersion < PackageManifest.MinSupportedFormatVersion
-                || formatVersion > PackageManifest.CurrentFormatVersion)
+            if (formatVersion != PackageManifest.CurrentFormatVersion)
             {
                 error = "不支持的清单格式版本 " + formatVersion
-                    + "（支持 " + PackageManifest.MinSupportedFormatVersion + ".." + PackageManifest.CurrentFormatVersion + "）";
+                    + "（只支持 " + PackageManifest.CurrentFormatVersion + "）";
                 return false;
             }
 
@@ -81,22 +80,17 @@ namespace NextAsset.Manifest
                 return false;
             }
 
-            // v1 没有命名样式字段：历史产物按包名命名，样式一律按 BundleName 补齐。
-            EFileNameStyle outputNameStyle = EFileNameStyle.BundleName;
-            if (formatVersion >= 2)
+            if (!reader.TryReadInt32(out int styleValue))
             {
-                if (!reader.TryReadInt32(out int styleValue))
-                {
-                    error = "清单缺少包体命名样式：" + reader.Error;
-                    return false;
-                }
+                error = "清单缺少包体命名样式：" + reader.Error;
+                return false;
+            }
 
-                outputNameStyle = (EFileNameStyle)styleValue;
-                if (!BundleFileNaming.IsDefined(outputNameStyle))
-                {
-                    error = "未知的包体命名样式 " + styleValue;
-                    return false;
-                }
+            EFileNameStyle outputNameStyle = (EFileNameStyle)styleValue;
+            if (!BundleFileNaming.IsDefined(outputNameStyle))
+            {
+                error = "未知的包体命名样式 " + styleValue;
+                return false;
             }
 
             if (!reader.TryReadInt32(out int assetCount) || assetCount < 0 || assetCount > reader.Remaining)
@@ -110,17 +104,10 @@ namespace NextAsset.Manifest
             {
                 if (!reader.TryReadString(out string address)
                     || !reader.TryReadInt32(out int bundleIndex)
-                    || !reader.TryReadString(out string assetName))
+                    || !reader.TryReadString(out string assetName)
+                    || !reader.TryReadString(out string assetPath))
                 {
                     error = "资源条目 " + i + " 读取失败：" + reader.Error;
-                    return false;
-                }
-
-                // v1/v2 没有独立的包内加载键：按展示名补齐。这类历史产物必须重新构建才能正确加载同名资源。
-                string assetPath = assetName;
-                if (formatVersion >= 3 && !reader.TryReadString(out assetPath))
-                {
-                    error = "资源条目 " + i + " 的包内加载键读取失败：" + reader.Error;
                     return false;
                 }
 
@@ -148,15 +135,8 @@ namespace NextAsset.Manifest
                     return false;
                 }
 
-                // v1 没有 CRC32 字段：补 0，下载侧据此退回按 FileHash 校验。
-                uint fileCrc = 0u;
-                if (formatVersion >= 2 && !reader.TryReadUInt32(out fileCrc))
-                {
-                    error = "包条目 " + i + " 的 CRC32 读取失败：" + reader.Error;
-                    return false;
-                }
-
-                if (!reader.TryReadInt64(out long fileSize)
+                if (!reader.TryReadUInt32(out uint fileCrc)
+                    || !reader.TryReadInt64(out long fileSize)
                     || !ReadStringArray(reader, out string[] assetAddresses)
                     || !ReadStringArray(reader, out string[] tags))
                 {
@@ -186,27 +166,11 @@ namespace NextAsset.Manifest
                 }
             }
 
-            // v4 的末尾是原生文件表：该能力已移除，但布局仍在。整段读掉并丢弃，
-            // 让历史产物（其中可能真有原生文件条目）照常加载——那些条目已没有任何读路径。
-            if (formatVersion >= 4)
+            // 末尾是已移除的原生文件计数位：布局保留、写入恒 0。读到非 0 说明字节不是本版本写的。
+            if (!reader.TryReadInt32(out int rawFileCount) || rawFileCount != 0)
             {
-                if (!reader.TryReadInt32(out int legacyRawFileCount) || legacyRawFileCount < 0 || legacyRawFileCount > reader.Remaining)
-                {
-                    error = "清单原生文件数量非法：" + reader.Error;
-                    return false;
-                }
-
-                for (int i = 0; i < legacyRawFileCount; i++)
-                {
-                    if (!reader.TryReadString(out _)
-                        || !reader.TryReadString(out _)
-                        || !reader.TryReadInt64(out _)
-                        || !reader.TryReadUInt32(out _))
-                    {
-                        error = "原生文件条目 " + i + " 读取失败：" + reader.Error;
-                        return false;
-                    }
-                }
+                error = "清单原生文件计数字段必须为 0：" + reader.Error;
+                return false;
             }
 
             if (reader.Remaining != 0)

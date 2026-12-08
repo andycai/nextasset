@@ -621,55 +621,50 @@ namespace NextAsset.BuildToolchain.Tests
             }
         }
 
-        // v1 清单没有命名样式与 CRC32 字段：读取时按包名命名与 0 补齐，不得报错。
+        // 清单只保留一个版本：v1/v2/v3 的历史产物必须被拒绝，不再降级猜测字段。
+        // v1 缺包内加载键，按展示名补齐会让同名资源取错，读得下去比读不下去更危险。
         [Test]
-        public void ManifestDeserializer_ReadsLegacyV1()
+        public void ManifestDeserializer_RejectsLegacyVersions()
         {
-            var manifest = new PackageManifest(
-                PackageManifest.MinSupportedFormatVersion,
-                "core",
-                "1.0.0",
-                new[] { new AssetEntry("a", 0, "a.png", Array.Empty<int>()) },
-                new[] { new BundleEntry("a", "hash", 12L, new[] { "a" }, Array.Empty<string>()) });
-            byte[] v1 = WriteLegacyV1Bytes(manifest);
+            AssertLegacyRejected(LegacyV1Bytes(), "v1");
 
-            Assert.IsTrue(
-                ManifestDeserializer.TryRead(v1, ManifestReadOptions.Default, out PackageManifest loaded, out string error),
-                error);
-            Assert.AreEqual(1, loaded.FormatVersion);
-            Assert.AreEqual(EFileNameStyle.BundleName, loaded.OutputNameStyle);
-            Assert.AreEqual(0u, loaded.Bundles[0].FileCrc);
-            Assert.AreEqual("hash", loaded.Bundles[0].FileHash);
-            Assert.AreEqual(12L, loaded.Bundles[0].FileSize);
+            foreach (int version in new[] { 2, 3 })
+            {
+                var writer = new BufferWriter();
+                writer.WriteInt32(version);
+                writer.WriteString("core");
+                writer.WriteString("1.0.0");
+                AssertLegacyRejected(IntegrityCheck.Wrap(writer.ToArray()), "v" + version);
+            }
         }
 
-        private static byte[] WriteLegacyV1Bytes(PackageManifest manifest)
+        private static void AssertLegacyRejected(byte[] bytes, string label)
+        {
+            Assert.IsFalse(
+                ManifestDeserializer.TryRead(bytes, ManifestReadOptions.Default, out PackageManifest loaded, out string error),
+                label + " 清单必须被拒绝");
+            Assert.IsNull(loaded, "拒绝时不得返回半填充清单");
+            StringAssert.Contains("不支持的清单格式版本", error);
+        }
+
+        // v1 完整布局：版本 1 / 包名 / 包版本 / 资源条目（无包内加载键）/ 包条目（无 CRC、有原生文件表计数）。
+        private static byte[] LegacyV1Bytes()
         {
             var writer = new BufferWriter();
             writer.WriteInt32(1);
-            writer.WriteString(manifest.PackageName);
-            writer.WriteString(manifest.PackageVersion);
-            writer.WriteInt32(manifest.Assets.Count);
-            for (int i = 0; i < manifest.Assets.Count; i++)
-            {
-                AssetEntry asset = manifest.Assets[i];
-                writer.WriteString(asset.Address);
-                writer.WriteInt32(asset.BundleIndex);
-                writer.WriteString(asset.AssetName);
-                writer.WriteInt32(asset.DependencyBundleIndices.Count);
-                foreach (int index in asset.DependencyBundleIndices) writer.WriteInt32(index);
-            }
-
-            writer.WriteInt32(manifest.Bundles.Count);
-            for (int i = 0; i < manifest.Bundles.Count; i++)
-            {
-                BundleEntry bundle = manifest.Bundles[i];
-                writer.WriteString(bundle.BundleName);
-                writer.WriteString(bundle.FileHash);
-                writer.WriteInt64(bundle.FileSize);
-                writer.WriteInt32(0);
-                writer.WriteInt32(0);
-            }
+            writer.WriteString("core");
+            writer.WriteString("1.0.0");
+            writer.WriteInt32(1);
+            writer.WriteString("a");
+            writer.WriteInt32(0);
+            writer.WriteString("a.png");
+            writer.WriteInt32(0);
+            writer.WriteInt32(1);
+            writer.WriteString("a");
+            writer.WriteString("hash");
+            writer.WriteInt64(12L);
+            writer.WriteInt32(0);
+            writer.WriteInt32(0);
 
             return IntegrityCheck.Wrap(writer.ToArray());
         }

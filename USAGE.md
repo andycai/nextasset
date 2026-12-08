@@ -1307,13 +1307,12 @@ public PackageManifest(
     string packageVersion,
     AssetEntry[] assets,
     BundleEntry[] bundles,
-    EFileNameStyle outputNameStyle = EFileNameStyle.HashName);
+    EFileNameStyle outputNameStyle = EFileNameStyle.BundleName);
 ```
 
 | 成员 | 说明 |
 |---|---|
-| `CurrentFormatVersion = 2` | 当前写出的版本 |
-| `MinSupportedFormatVersion = 1` | 仍可读取的最小版本 |
+| `CurrentFormatVersion = 4` | 当前写出、且读取端唯一接受的版本 |
 | `FormatVersion` / `PackageName` / `PackageVersion` / `OutputNameStyle` | 只读元数据 |
 | `Assets` / `Bundles` | 条目数组 |
 | `BuildIndices()` | 重建三张索引：寻址键、包名、包标识 |
@@ -1362,16 +1361,17 @@ public string GetFileName(EFileNameStyle style);
 int32   格式版本
 string  包名
 string  包版本
-int32   包体命名样式（仅 v2）
+int32   包体命名样式
 int32   资源条目数
-  重复：string 寻址键 / int32 包下标 / string 包内加载名 / int32 数组 依赖包下标
+  重复：string 寻址键 / int32 包下标 / string 包内加载名 / string 包内加载键 / int32 数组 依赖包下标
 int32   包条目数
-  重复：string 包名 / string 文件哈希 / uint32 CRC32（仅 v2） / int64 文件大小
+  重复：string 包名 / string 文件哈希 / uint32 CRC32 / int64 文件大小
         / string 数组 包内主资源寻址键 / string 数组 标签
+int32   原生文件计数（恒 0，已移除能力的占位）
 uint32  明文 CRC32（小端）
 ```
 
-`string` 与数组都是「int32 长度 + 内容」。读取端遇到越界、长度不符或高于 `CurrentFormatVersion` 的版本一律失败，不返回半填充对象。读取 v1 清单时，命名样式按 `BundleName`、包条目 CRC 按 `0` 补齐。
+`string` 与数组都是「int32 长度 + 内容」。读取端遇到越界、长度不符或版本不等于 `CurrentFormatVersion` 一律失败，不返回半填充对象；没有按版本号分叉的兼容读取，抬版本号同时要重新构建全部产物。
 
 完整性：
 

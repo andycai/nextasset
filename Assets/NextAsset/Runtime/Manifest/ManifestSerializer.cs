@@ -4,10 +4,9 @@ using NextAsset.Utility;
 namespace NextAsset.Manifest
 {
     /// <summary>
-    /// 清单二进制写入：固定字段序 + 尾部 CRC32；不写入资源标识（GUID）。v3 起资源条目写入的
-    /// 包内加载键是小写工程路径，因此清单字节里会出现小写的工程路径，而不是仅供编辑器使用的绝对路径。
-    /// v2 在包版本之后记录包体命名样式，并在包条目里记录 CRC32；v3 在资源条目里增加包内加载键；
-    /// v4 保留末尾的原生文件计数字段但恒为 0（原生文件能力已移除）。读取端仍兼容 v1 与 v2。
+    /// 清单二进制写入：固定字段序 + 尾部 CRC32；不写入资源标识（GUID）。资源条目写入的包内加载键
+    /// 是小写工程路径，因此清单字节里会出现小写的工程路径，而不是仅供编辑器使用的绝对路径。
+    /// 只写当前格式版本一种布局，版本号与布局不允许错位。
     /// </summary>
     public static class ManifestSerializer
     {
@@ -18,18 +17,18 @@ namespace NextAsset.Manifest
                 throw new ArgumentNullException(nameof(manifest));
             }
 
-            // 按清单声明的版本写出对应布局：旧版本没有后续字段，避免出现「版本号与布局不一致」的字节序列。
+            if (manifest.FormatVersion != PackageManifest.CurrentFormatVersion)
+            {
+                throw new ArgumentException(
+                    "只能写出格式版本 " + PackageManifest.CurrentFormatVersion + " 的清单，收到 " + manifest.FormatVersion,
+                    nameof(manifest));
+            }
+
             var writer = new BufferWriter();
-            bool legacyStyle = manifest.FormatVersion < 2;
-            bool legacyLoadKey = manifest.FormatVersion < 3;
-            bool legacyRawFiles = manifest.FormatVersion < 4;
             writer.WriteInt32(manifest.FormatVersion);
             writer.WriteString(manifest.PackageName ?? string.Empty);
             writer.WriteString(manifest.PackageVersion ?? string.Empty);
-            if (!legacyStyle)
-            {
-                writer.WriteInt32((int)manifest.OutputNameStyle);
-            }
+            writer.WriteInt32((int)manifest.OutputNameStyle);
 
             var assets = manifest.Assets;
             writer.WriteInt32(assets.Count);
@@ -44,10 +43,7 @@ namespace NextAsset.Manifest
                 writer.WriteString(asset.Address);
                 writer.WriteInt32(asset.BundleIndex);
                 writer.WriteString(asset.AssetName);
-                if (!legacyLoadKey)
-                {
-                    writer.WriteString(asset.AssetPath);
-                }
+                writer.WriteString(asset.AssetPath);
 
                 writer.WriteInt32(asset.DependencyBundleIndices.Count);
                 foreach (int dependency in asset.DependencyBundleIndices) writer.WriteInt32(dependency);
@@ -65,22 +61,15 @@ namespace NextAsset.Manifest
 
                 writer.WriteString(bundle.BundleName);
                 writer.WriteString(bundle.FileHash ?? string.Empty);
-                if (!legacyStyle)
-                {
-                    writer.WriteUInt32(bundle.FileCrc);
-                }
-
+                writer.WriteUInt32(bundle.FileCrc);
                 writer.WriteInt64(bundle.FileSize);
                 WriteStringArray(writer, bundle.AssetAddresses);
                 WriteStringArray(writer, bundle.Tags);
             }
 
-            if (!legacyRawFiles)
-            {
-                // v4 的末尾保留原生文件计数位：该能力已移除，一律写 0。保住布局是为了让旧读取端
-                // 仍能解析新产物，代价是一个 Int32。
-                writer.WriteInt32(0);
-            }
+            // 末尾是已移除的原生文件计数位，恒写 0。删掉它要抬版本号，而抬版本号会让已发布的
+            // 清单全部失效；一个 Int32 换一次全量重建，不划算。
+            writer.WriteInt32(0);
 
             return IntegrityCheck.Wrap(writer.ToArray());
         }
