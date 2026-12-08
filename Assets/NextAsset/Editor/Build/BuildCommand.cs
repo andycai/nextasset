@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using NextAsset.Editor.Collector;
 using NextAsset.Manifest;
 using UnityEditor;
@@ -94,6 +95,19 @@ namespace NextAsset.Editor.Build
                     + " / " + result.Bundles.Count + " 个包体（"
                     + (result.Report != null ? result.Report.FileNameStyle : "?") + "）"
                     + " / 报告 " + report);
+
+                // 阶段耗时是批处理构建唯一的耗时可见度：总时间对不上时，先看这一段落在哪个阶段。
+                double totalSeconds = 0.0;
+                for (int s = 0; s < result.Stages.Count; s++)
+                {
+                    BuildStage stage = result.Stages[s];
+                    totalSeconds += stage.Seconds;
+                    Debug.Log("[NextAsset] 阶段 " + stage.Name + " "
+                        + stage.Seconds.ToString("F2", CultureInfo.InvariantCulture) + "s"
+                        + (string.IsNullOrEmpty(stage.Note) ? string.Empty : " / " + stage.Note));
+                }
+
+                Debug.Log("[NextAsset] 阶段合计 " + totalSeconds.ToString("F2", CultureInfo.InvariantCulture) + "s");
             }
 
             Debug.Log("[NextAsset] 全部构建完成: " + succeeded + " 个包");
