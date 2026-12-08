@@ -60,7 +60,7 @@ namespace NextAsset.Loading
 
         internal IFileAccess Writable { get; }
 
-        /// <summary>从来源读取包体字节的次数。</summary>
+        /// <summary>从来源取用包体的次数：读出字节，或把物理路径交给引擎按路径读。</summary>
         public int DiskReadCount { get; private set; }
 
         /// <summary>所属资源包是否已销毁；为真时在途加载操作不得复活加载器。</summary>

@@ -21,7 +21,10 @@ NextAsset 不再有「原生文件」这个概念。清单只有资源数组与�
 
 **非 AssetBundle 文件由打包粒度与暂存命名解决，不由新交付类型解决。** 需要「改一个文件只下一次」就把收集组的 `PackStrategy` 设成 `PerAsset`——一个资源一个包，下载单元与文件一一对应。需要不经 Unity 导入的文件，在暂存阶段加 `.bytes` 后缀，它就成为 TextAsset。
 
-**清单格式 v4 的末尾字段保留但恒为 0。** `ManifestSerializer` 仍写出原生文件计数位，`ManifestDeserializer` 在 `formatVersion >= 4` 时整段读出后丢弃。保留的理由是让历史产物照常加载——老清单里可能真有条目，那些条目已没有任何读路径，丢弃而不是判定格式错误。格式版本号不升：布局未变，写端只是把内容恒写空。
+> 取代：末尾字段这一段已由 [本地包体按路径加载](../../architecture/2026-12-08-local-bundles-load-by-path.md)
+> 同批的清单格式决策取代（格式升到 5、末尾段与读取端丢弃块一起删除）；其余各段仍然有效。
+
+**清单格式 v4 的末尾字段保留但恒为 0（已失效，见上方取代说明）。** `ManifestSerializer` 仍写出原生文件计数位，`ManifestDeserializer` 在 `formatVersion >= 4` 时整段读出后丢弃。保留的理由是让历史产物照常加载——老清单里可能真有条目，那些条目已没有任何读路径，丢弃而不是判定格式错误。格式版本号不升：布局未变，写端只是把内容恒写空。
 
 **旧配置由收集期显式拒绝，不静默降级。** 已保存的收集组可能还带着 `PackStrategy` 值 3（曾是 `RawFile`）。`CollectorRunner` 用 `Enum.IsDefined` 拦下它并判 `ECollectFailure.InvalidGroup`，错误信息给出改法。静默降级会把它当成 `WholeFolder`，把非 AssetBundle 文件当普通资源悄悄打进 AssetBundle。
 

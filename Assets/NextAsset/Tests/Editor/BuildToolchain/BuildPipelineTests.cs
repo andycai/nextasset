@@ -625,6 +625,9 @@ namespace NextAsset.BuildToolchain.Tests
         // 读得下去比读不下去更危险：旧布局缺字段，按展示名补齐会让同名资源取错。
         [TestCase(-1)]
         [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
         [TestCase(4)]
         public void ManifestDeserializer_RejectsForeignVersion(int version)
         {
