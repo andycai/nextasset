@@ -186,3 +186,24 @@ flowchart LR
 2. ~~P1 是否允许修订「字节单一供给口」和「解密单一入口」这两条契约。~~ 已定：允许，已按「字节或路径一个供给口」修订并落 Agent Note。
 3. ~~§3.2 的清单里，哪些功能可以裁掉。~~ 已定：清单单一版本（已升至格式 5、兼容读取已删）、双管线保留且统一 SBP 1.21.25 并作为默认；其余候选不做。
 4. 遗留：§3.2 其余候选（诊断报告、编辑器模拟、平台桥接、Samples）不做；`NextAssetSystem` 11 参数透传与 Editor 四窗口表格统一也不做。
+
+## 6. 验收记录（可复跑）
+
+| 判据 | 命令 | 结果（`实测`） |
+|---|---|---|
+| 编译 + EditMode 全量 | `UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity; "$UNITY" -batchmode -nographics -projectPath "$PWD" -runTests -testPlatform EditMode -testResults .mozi/artifacts/verify-edit2.xml -logFile .mozi/artifacts/verify-edit2.log` | `error CS` 0 条；380 条用例，374 通过、6 跳过（既有平台桥接人工验收占位）、0 失败 |
+| 真机管线冒烟 | `bash scripts/verify-build-smoke.sh` | 9 条全通过，退出码 0（`KNOWN_RED` 为空表） |
+| 基准对比 | `bash scripts/run-bench.sh`（数字见 §1） | 峰值托管增量 4.94 MB → 0.012–0.023 MB；延迟在噪声内 |
+
+独立验收的缺口要说清：首次派发的独立验收角色**没有 shell 工具**，A/B 两段它一条都没能跑，只做了静态冷读；
+因此上表两条命令由主管本人实跑，等级是 `实测` 但不构成「独立角色实跑」。它带来的收益是三条真实缺陷：
+
+1. 组装秘密包体时，挂在**来源级**的解密器会绕过路径判定——`SandboxFileAccess` 边读边解密，但仍有物理路径，
+   路径交给引擎就是密文，失败信息指向「包体损坏」而不是「解密失败」。修法：新增 `ISelfDecryptingSource` 能力，
+   会解密的来源一律不收路径（提交 `7e54bee`）。
+2. 上述修法之前，加密夹具的负向用例文案随路由变了（`Failed to decompress data` → `Failed to read data for the AssetBundle`），
+   冒烟因此红一条；期望已改为同时接受两种引擎文案。
+3. 旧 Agent Note（2026-11-04）里「v4 末尾字段保留」那段已与新决策冲突，补了 `> 取代：` 指回新记录；清单拒收用例补钉版本 1–3。
+
+它另外两条判断经核对不成立：`Assets/NextAsset/package.json`、`Packages/manifest.json`、`Packages/packages-lock.json`
+的 1.21.25 已在 `5c8a16a` 提交里（不是工作区残留）；`FileAccessFactory` 的 `decryptor` 参数仍在用，不是死参数。
