@@ -6,8 +6,12 @@ namespace NextAsset.Loading
     /// 本地来源的字节供给：包体来自内置目录或沙盒，同步读取即可。
     /// 它是 <see cref="IBundlePayloadProvider"/> 的「第一次轮询就完成」特例，
     /// 让加载器只有一条取字节的路径，不需要为同步来源保留分支。
+    /// <para>
+    /// 它同时实现 <see cref="IDirectPathPayloadProvider"/>：本地来源可以只给路径，
+    /// 让引擎自己把包体映射进来，省掉整包读进托管数组的那一步。
+    /// </para>
     /// </summary>
-    public sealed class FileAccessPayloadProvider : IBundlePayloadProvider
+    public sealed class FileAccessPayloadProvider : IBundlePayloadProvider, IDirectPathPayloadProvider
     {
         private readonly IFileAccess m_ReadOnly;
         private readonly IFileAccess m_Writable;
@@ -71,6 +75,22 @@ namespace NextAsset.Loading
             fetch.Error = "包体不存在: " + fetch.FileName;
             error = fetch.Error;
             return EPayloadFetchStatus.Failed;
+        }
+
+        public bool TryGetPhysicalPath(string fileName, out string physicalPath)
+        {
+            // 与 TryTake 的取值顺序一致：同名的已下载包体必须盖住随包内置的那一份。
+            return TryResolveFrom(m_Writable, fileName, out physicalPath)
+                || TryResolveFrom(m_ReadOnly, fileName, out physicalPath);
+        }
+
+        private static bool TryResolveFrom(IFileAccess access, string fileName, out string physicalPath)
+        {
+            physicalPath = null;
+            return access is IPhysicalPathProvider paths
+                && access.Exists(fileName)
+                && paths.TryGetPhysicalPath(fileName, out physicalPath, out _)
+                && !string.IsNullOrEmpty(physicalPath);
         }
 
         public void Abandon(object handle)

@@ -20,6 +20,20 @@ namespace NextAsset.Loading
     /// 实现方负责把结果放进 <see cref="TryTake"/> 的 payload；加载器不关心它是读盘、读缓存还是走网络。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 包体字节供给端口的可选能力：本地来源能直接把包体的物理路径交出来。
+    /// <para>
+    /// 加载器拿到路径就改用引擎的路径加载（`LoadFromFileAsync`），不经过托管字节数组，
+    /// 峰值堆少一整份包体。拿不到（URL 来源、平台桥接、挂了解密器）就照旧走字节端口，
+    /// 因此这不是第二个供给口，而是同一个入口的两种取法。
+    /// </para>
+    /// </summary>
+    public interface IDirectPathPayloadProvider
+    {
+        /// <summary>返回包体的物理路径；返回假表示这次只能按字节取。</summary>
+        bool TryGetPhysicalPath(string fileName, out string physicalPath);
+    }
+
     public interface IBundlePayloadProvider
     {
         /// <summary>开始读取某个包体的字节；返回的 handle 交给 <see cref="TryTake"/> 轮询。</summary>

@@ -78,7 +78,7 @@ namespace NextAsset.FileAccess
     /// 物理目录来源的共享基类：统一路径规整与根目录内定位，并提供只读能力实现。
     /// 可写来源覆写写入与删除；只读来源沿用基类的失败默认实现。
     /// </summary>
-    public abstract class FileAccessBase : IFileAccess
+    public abstract class FileAccessBase : IFileAccess, IPhysicalPathProvider
     {
         /// <summary>路径越出来源根目录时的统一失败描述。</summary>
         protected const string EscapeError = "路径越出来源根目录";
@@ -88,6 +88,15 @@ namespace NextAsset.FileAccess
 
         /// <summary>路径规整后定位到来源根目录内的物理路径；越界或非法时返回失败描述。</summary>
         protected abstract bool TryResolve(string path, out string resolved, out string error);
+
+        /// <summary>
+        /// 物理目录来源天然能给出物理路径：引擎按路径读包体时用它，省掉「整包读进托管数组」。
+        /// 走的是与读取同一套规整逻辑，越界或非法一律返回失败。
+        /// </summary>
+        public bool TryGetPhysicalPath(string path, out string fullPath, out string error)
+        {
+            return TryResolve(path, out fullPath, out error);
+        }
 
         public bool Exists(string path)
         {

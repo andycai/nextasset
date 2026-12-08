@@ -3,7 +3,8 @@
 #   1) EditMode TickBenchmarkTests —— 框架自身的每帧托管开销（测试替身引擎，不碰真实 IO/解压）；
 #   2) PlayMode RealBundleBenchTests —— 真实包体的首资源延迟、50 次加载中位延迟、
 #      峰值托管内存增量、加载后空闲帧成本；夹具是 Space Shooter 的 ScriptableBundle 产物，
-#      缺失时这里用 BuildCommand 产一次（约两分钟）。
+#      缺失时这里用 BuildCommand 产一次（约两分钟）；清单格式版本抬号后必须删掉
+#      Bundles/Bench 让它重建，旧产物会被读取端按「不支持的清单格式版本」拒收。
 # 优化前后必须用同一台机器、同一份脚本对比，跨机器的数字不可比。
 #
 # 用法：scripts/run-bench.sh [额外的 Unity 参数...]

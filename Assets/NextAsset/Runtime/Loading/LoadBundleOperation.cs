@@ -3,9 +3,10 @@ using NextAsset.AsyncOperation;
 namespace NextAsset.Loading
 {
     /// <summary>
-    /// 包加载异步操作：占用一个磁盘加载准入槽位，取回包体字节并创建本机包对象。
-    /// 取字节走 <see cref="IBundlePayloadProvider"/>：本地来源第一次轮询就完成，
-    /// WebGL 与小游戏平台则跨帧等待 URL 请求，加载器本身不需要区分两者。
+    /// 包加载异步操作：占用一个磁盘加载准入槽位，取回包体并创建本机包对象。
+    /// 取包体有两条取法，都在 <see cref="IBundlePayloadProvider"/> 这一个端口上：本地来源直接给
+    /// 物理路径（引擎自己映射，不产生托管字节数组），其余来源给字节（第一次轮询或跨帧完成）。
+    /// WebGL 与小游戏平台只能走后者，加载器本身不需要区分平台。
     /// 引擎请求的优先级取自包加载器的有效优先级，绝不使用固定常量。
     /// </summary>
     public sealed class LoadBundleOperation : AsyncOperationBase
@@ -77,6 +78,11 @@ namespace NextAsset.Loading
                 return;
             }
 
+            if (TryCreateBundleFromDisk())
+            {
+                return;
+            }
+
             IBundlePayloadProvider provider = m_Cache.PayloadProvider;
             if (provider == null)
             {
@@ -144,12 +150,38 @@ namespace NextAsset.Loading
             CreateBundle(payload);
         }
 
+        /// <summary>
+        /// 本地来源的直读路径：把物理路径交给引擎，不经过托管字节数组。
+        /// 挂了解密器时不可用（密文必须由解密器还原成明文才能给引擎），平台桥接来源也不可用。
+        /// 返回 false 表示这次只能按字节取，调用方继续走供给端口。
+        /// </summary>
+        private bool TryCreateBundleFromDisk()
+        {
+            if (!m_Cache.CanReadPayloadDirectly
+                || !(m_Cache.PayloadProvider is IDirectPathPayloadProvider direct)
+                || !direct.TryGetPhysicalPath(m_Loader.FileName, out string physicalPath))
+            {
+                return false;
+            }
+
+            m_Cache.MarkDiskRead();
+            m_PayloadReady = true;
+            CreateBundleRequest(m_Cache.Engine.CreateBundleFromPath(
+                m_Loader.BundleName, physicalPath, m_Loader.RefreshPriority()));
+            return true;
+        }
+
         private void CreateBundle(byte[] payload)
         {
+            CreateBundleRequest(m_Cache.Engine.CreateBundle(m_Loader.BundleName, payload, m_Loader.RefreshPriority()));
+        }
+
+        private void CreateBundleRequest(IEngineRequest request)
+        {
+            m_BundleRequest = request;
             m_Loader.ParseCount++;
             m_Loader.UnloadAt = double.PositiveInfinity;
 
-            m_BundleRequest = m_Cache.Engine.CreateBundle(m_Loader.BundleName, payload, m_Loader.RefreshPriority());
             if (m_BundleRequest == null)
             {
                 FailLoader("包创建请求创建失败: " + m_Loader.BundleName);

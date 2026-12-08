@@ -143,6 +143,9 @@ namespace NextAsset.Loading.Tests
 
         public int CreateBundleCount { get; private set; }
 
+        /// <summary>按物理路径建包的调用实参（"路径|包名"），为空表示调用方走的是字节供给口。</summary>
+        public readonly List<string> BundlePaths = new List<string>();
+
         public UnityEngine.Object MainResult { get; set; }
 
         public UnityEngine.Object[] SubResults { get; set; } = Array.Empty<UnityEngine.Object>();
@@ -217,6 +220,20 @@ namespace NextAsset.Loading.Tests
         public IEngineRequest CreateBundle(string bundleName, byte[] data, int priority)
         {
             CreateBundleCount++;
+            BundlePriorities.Add(priority);
+            var request = new FakeRequest { Priority = priority };
+            if (HoldBundleRequests)
+            {
+                request.Hold();
+            }
+
+            BundleRequests.Add(request);
+            return request;
+        }
+
+        public IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority)
+        {
+            BundlePaths.Add(physicalPath + "|" + bundleName);
             BundlePriorities.Add(priority);
             var request = new FakeRequest { Priority = priority };
             if (HoldBundleRequests)

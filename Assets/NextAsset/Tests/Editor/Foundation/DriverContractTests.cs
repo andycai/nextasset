@@ -199,6 +199,11 @@ namespace NextAsset.Foundation.Tests
                 return new Done(new GameObject("bundle"));
             }
 
+        public IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority)
+        {
+            return CreateBundle(bundleName, new byte[0], priority);
+        }
+
             public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
             {
                 return new Done(new GameObject("asset"));

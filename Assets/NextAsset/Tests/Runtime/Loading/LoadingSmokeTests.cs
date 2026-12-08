@@ -111,6 +111,11 @@ namespace NextAsset.Loading.Smoke
                 return new PMRequest { Priority = priority };
             }
 
+        public IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority)
+        {
+            return CreateBundle(bundleName, new byte[0], priority);
+        }
+
             public IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
             {
                 return bundleRequest == null ? (IEngineRequest)new PMRequest { IsSucceeded = false } : new PMRequest { Priority = priority, Result = MainResult };

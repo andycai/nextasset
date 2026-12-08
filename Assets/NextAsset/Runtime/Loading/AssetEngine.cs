@@ -48,6 +48,12 @@ namespace NextAsset.Loading
 
         IEngineRequest CreateBundle(string bundleName, byte[] data, int priority);
 
+        /// <summary>
+        /// 按物理路径创建包体：引擎自己把文件映射进来，调用方不必先读出一份托管字节数组。
+        /// 只有「包体就在本地且没有解密密」时才可用；其它情况走 <see cref="CreateBundle"/>。
+        /// </summary>
+        IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority);
+
         IEngineRequest LoadAsset(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
 
         IEngineRequest LoadSubAssets(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
@@ -95,6 +101,23 @@ namespace NextAsset.Loading
             }
 
             AssetBundleCreateRequest native = AssetBundle.LoadFromMemoryAsync(data);
+            if (native == null)
+            {
+                return new ImmediateRequest(priority, "包创建请求创建失败: " + bundleName);
+            }
+
+            EnginePriority.Apply(native, priority); // 优先级透传：本机 AssetBundleCreateRequest.priority
+            return new NativeRequest(native, EEngineResultKind.Bundle, priority, null);
+        }
+
+        public IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority)
+        {
+            if (string.IsNullOrEmpty(physicalPath))
+            {
+                return new ImmediateRequest(priority, "包体路径为空: " + bundleName);
+            }
+
+            AssetBundleCreateRequest native = AssetBundle.LoadFromFileAsync(physicalPath);
             if (native == null)
             {
                 return new ImmediateRequest(priority, "包创建请求创建失败: " + bundleName);
@@ -461,6 +484,12 @@ namespace NextAsset.Loading
         public IEngineRequest CreateBundle(string bundleName, byte[] data, int priority)
         {
             // 编辑器模拟不产生包体：包创建请求立即成功，既不读磁盘也不写文件。
+            return new ImmediateRequest(priority, null);
+        }
+
+        public IEngineRequest CreateBundleFromPath(string bundleName, string physicalPath, int priority)
+        {
+            // 模拟模式下没有真包体可映射；走到这里说明调用方绕过了 SkipPayloadRead，按同一语义立即成功。
             return new ImmediateRequest(priority, null);
         }
 

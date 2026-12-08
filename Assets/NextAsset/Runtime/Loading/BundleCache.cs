@@ -49,6 +49,11 @@ namespace NextAsset.Loading
         /// <summary>为真时不读取包体字节（编辑器模拟模式不产生也不读取包体文件）。</summary>
         internal bool SkipPayloadRead { get; }
 
+        /// <summary>
+        /// 磁盘上的文件是否就是引擎可用的明文：挂了任何解密器都必须先解出字节，不能把密文路径交出去。
+        /// </summary>
+        internal bool CanReadPayloadDirectly => m_Decryptor == null;
+
         internal IAssetEngine Engine { get; }
 
         internal IFileAccess ReadOnly { get; }
