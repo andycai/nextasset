@@ -154,7 +154,10 @@ namespace NextAsset.Loading.PlayMode.Tests
             return manifest;
         }
 
-        // 清单记录的包内键必须是包体里真实存在的资源键；否则真机加载必然失败。
+        // 清单记录的包内键必须能在包体里找到；否则真机加载必然失败。
+        // 比对必须忽略大小写：内置 BuildPipeline 产出的包体资源键被编辑器统一小写，
+        // 而清单刻意保留工程路径的原始大小写（写端见 ManifestWriter.GetLoadKey；SBP 产出的键也是原始大小写）。
+        // 引擎侧 LoadAsset 对键不区分大小写，同一份夹具的 AC2/AC5 真加载通过即为证。
         [Test]
         public void AC1_ManifestLoadKey_ExistsInsideBundle()
         {
@@ -168,11 +171,19 @@ namespace NextAsset.Loading.PlayMode.Tests
             {
                 string[] keys = bundle.GetAllAssetNames();
                 Assert.IsNotEmpty(keys, "包体里应至少有一个资源键");
+
+                var loweredKeys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                for (int k = 0; k < keys.Length; k++)
+                {
+                    loweredKeys.Add(keys[k].ToLowerInvariant());
+                }
+
                 for (int i = 0; i < manifest.Assets.Count; i++)
                 {
                     string loadKey = manifest.Assets[i].AssetPath;
-                    Assert.IsTrue(Array.IndexOf(keys, loadKey) >= 0,
-                        "清单包内键 '" + loadKey + "' 不在包体的资源键里：[" + string.Join(", ", keys) + "]");
+                    StringAssert.StartsWith("Assets/", loadKey, "清单包内键必须是原始大小写的工程路径，不能被小写化");
+                    Assert.IsTrue(loweredKeys.Contains(loadKey.ToLowerInvariant()),
+                        "清单包内键 '" + loadKey + "' 不在包体的资源键里（忽略大小写后仍不匹配）：[" + string.Join(", ", keys) + "]");
                 }
             }
             finally

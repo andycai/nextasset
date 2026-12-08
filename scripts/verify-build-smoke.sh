@@ -19,12 +19,8 @@ XML="$OUT_DIR/playmode.xml"
 LOG="$OUT_DIR/unity.log"
 
 # 已登记的红项：在本机 / 当前 main 上就是红的，与本次改动无关。
-# 每条都必须带着根因一起登记，修掉后从这份表里删掉。
-KNOWN_RED=(
-  # 内置 AssetBundle 管线的包体资源键被编辑器小写成 assets/...，而清单的包内加载键逐字保留
-  # 工程路径大小写；AC1 断言两者一致，因此在内置管线上必然红。默认管线（SBP）不受影响。
-  "NextAsset.Loading.PlayMode.Tests.RealEngineLoadingTests.AC1_ManifestLoadKey_ExistsInsideBundle"
-)
+# 每条都必须带着根因一起登记，修掉后从这份表里删掉（表空着是正常状态）。
+KNOWN_RED=()
 
 mkdir -p "$OUT_DIR"
 rm -f "$XML"
@@ -45,7 +41,7 @@ if [ ! -f "$XML" ]; then
   exit 1
 fi
 
-python3 - "$XML" "${KNOWN_RED[@]}" <<'PY'
+python3 - "$XML" ${KNOWN_RED[@]+"${KNOWN_RED[@]}"} <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
