@@ -17,9 +17,33 @@
 
 当前**没有任何性能基线**。§2 里的每条收益都是 `推断`，必须先测。
 
-- 新增 EditMode 基准用例 `TickBenchmarkTests`，使用测试替身引擎，测量四组数据：N 个加载器、M 个提供者、空闲帧与繁忙帧下的 `Tick` 耗时（`Stopwatch`，取 1000 帧中位数），以及 `GC.GetAllocatedBytesForCurrentThread` 的差值。
-- PlayMode 测量 `SpaceShooterSmoke` 的真实加载耗时与 `Profiler.GetMonoUsedSizeLong` 峰值。
-- 每次跑测都把结果 XML 归档，前后对比只用同一台机器。
+已经量出来了，装置是 `scripts/run-bench.sh`（两段：EditMode 替身 `TickBenchmarkTests`、PlayMode 真包体
+`RealBundleBenchTests`），结果归档在 `.mozi/artifacts/bench/<时间戳>/`。下表是 2026-12-08 macOS 上的一次实跑
+（`unity-playmode.log` 与 `bench*.xml` 同目录可复核）：
+
+| 口径 | 中位 | p99 | 每帧托管分配 |
+|---|---|---|---|
+| 空闲帧、无提供者（替身） | 0.0003 ms | 0.0003 ms | 0 B |
+| 空闲帧、5000 已解析提供者（替身） | 0.51 ms | 0.59 ms | 0 B |
+| 繁忙帧、2000 在途加载器（替身） | 0.30 ms | 0.35 ms | 0 B |
+| 真实包体首资源加载（Space Shooter，8 包体 / 14MB） | 8.7 ms | — | — |
+| 真实包体 50 次逐个加载 | 0.41 ms | 7.66 ms | — |
+| 真实加载期峰值托管内存增量 | 4.94 MB | — | — |
+| 真实加载完成后的空闲帧 `Tick` | 0.0038 ms | 0.0039 ms | 0 B |
+
+读法：
+- `ResolvePending` 的全量遍历在 5000 个提供者时是 0.5 ms/帧，约合 60fps 预算的 3%；`推断`：这是 P2 唯一值得动的
+  空闲开销，量与提供者数线性（5000 → 0.5 ms，可据此外推到实际项目的提供者规模）。
+- 空闲帧与繁忙帧的稳态分配都是 0 B，`推断`：P3 的分配点不在 `Tick` 主路径上，而在下载体积统计、请求装载这些
+  冷路径；P3 的判据要按那些路径单独量，不能拿这张表当基线。
+- 峰值托管内存 4.94 MB 是「只装了 50 个小资源」的数，不是整包峰值；P1 的真实收益要用整包加载（尤其含大纹理）才能压出来，
+  `推断`：这张表只能当「改动前后同一夹具的对比基线」，不能当「省了多少内存」的结论。
+- 夹具构建一次约 1 分 55 秒（`Bundles/Bench/SpaceShooter`，SBP 管线，8 包体 / 14 MB），脚本在夹具缺失时才重建。
+
+顺带测出的缺陷（归入 P2 调度收敛，不在本片修）：`Assets/NextAsset/Runtime/Loading/AssetEngine.cs:214`
+把调度器的任意整数优先级直写 `UnityEngine.AsyncOperation.priority`，实测 `priority=100` 会触发原生断言
+「Undefined thread priority」；现有的 guard 只覆盖 `-nographics`（`EnginePriority.IsPrioritizable`），
+有图形设备的批处理照样断言。基准因此改用 `BenchPriority = 0`，这是绕开缺陷，不是修掉它。
 
 ## 2. 性能方案（按预期收益排序）
 
