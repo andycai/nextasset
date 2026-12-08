@@ -207,3 +207,18 @@ flowchart LR
 
 它另外两条判断经核对不成立：`Assets/NextAsset/package.json`、`Packages/manifest.json`、`Packages/packages-lock.json`
 的 1.21.25 已在 `5c8a16a` 提交里（不是工作区残留）；`FileAccessFactory` 的 `decryptor` 参数仍在用，不是死参数。
+
+### 6.1 播放器里的延迟（`实测`，2026-12-09）
+
+编辑器基准测不出路径路由的延迟收益（两条路由都在 0.4 ms 上下），于是把量具搬进**构建出来的播放器**：
+`bash scripts/run-player-bench.sh`（夹具 `.worktrees/perf-and-slim/Bundles/Bench/SpaceShooter/1.0.0`，
+包体 `3c77ae96…`，2 902 054 字节；每路 5 次测量 + 1 次热身，连跑两轮）
+
+| 路由 | 首轮中位 | 次轮中位 |
+|---|---|---|
+| `LoadFromFileAsync`（路径） | 0.428 ms | 0.362 ms |
+| `LoadFromMemoryAsync`（字节） | 1.084 ms | 0.967 ms |
+
+结论：播放器里路径路由比字节路由快约 **2.6×**（0.36–0.43 ms vs 0.97–1.08 ms）。
+§1 里「编辑器不宣称 2–5×」的说法改为：**延迟收益只在播放器里成立**，编辑器不成立是因为编辑器自己的文件层
+替引擎把文件读进了内存。托管增量这一列播放器测不出来（字节数组在测量段之外），内存结论仍以编辑器基准为准。

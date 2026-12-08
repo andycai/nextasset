@@ -70,3 +70,6 @@ crashlytics-build.properties
 .claude/
 .codegraph/
 .workbuddy/
+Assets/NextAsset/Tests/PlayerBench/Generated/
+Assets/NextAsset/Tests/PlayerBench/Generated.meta
+Builds/
