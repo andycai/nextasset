@@ -38,6 +38,9 @@
   冷路径；P3 的判据要按那些路径单独量，不能拿这张表当基线。
 - 峰值托管内存 4.94 MB 是「只装了 50 个小资源」的数，不是整包峰值；P1 的真实收益要用整包加载（尤其含大纹理）才能压出来，
   `推断`：这张表只能当「改动前后同一夹具的对比基线」，不能当「省了多少内存」的结论。
+  P1 实施后同一夹具、同一台机器、同一份产物，各跑 2 次（`实测`，`.mozi/artifacts/bench/20261208-231613/`）：
+  峰值托管增量 **4.94 MB → 0.012 / 0.023 MB**；首资源加载 10.0/10.5 ms → 9.2/16.2 ms、中位 0.406/0.410 ms → 0.407/0.722 ms，
+  延迟差异落在运行间噪声内，不作为收益计入。
 - 夹具构建一次约 1 分 55 秒（`Bundles/Bench/SpaceShooter`，SBP 管线，8 包体 / 14 MB），脚本在夹具缺失时才重建。
 
 顺带测出的缺陷（归入 P2 调度收敛，不在本片修）：`Assets/NextAsset/Runtime/Loading/AssetEngine.cs:214`
@@ -53,6 +56,15 @@
 - 方案：在 `IEngineRequest CreateBundle` 旁新增一个基于路径的分支。仅当满足「来源是本地文件、未挂解密器（或使用偏移式加密）、平台不是 URL 内置目录」时，改走 `LoadFromFileAsync(path, 0, offset)`。
 - 约束冲突：`ARCHITECTURE.md` 规定「包体字节只有一个供给口」「解密只有 `TryDecryptPayload` 一个入口」。本方案需要把这两条修订为「字节**或路径**一个供给口」，解密器也要声明自己是否支持偏移式。**这一条需要你确认后写成 Agent Note。**
 - 预期：本地包峰值托管内存约等于减去全部包体大小；加载延迟 2–5×（`猜测`，依赖压缩格式，须 P0 实测）。
+
+**状态：已实施（提交 `fd30d5c`，Agent Note `docs/mozi/agent-notes/implemented/architecture/2026-12-08-local-bundles-load-by-path.md`）。**
+落地与上面的设想不同的一点：没有做「偏移式解密」这一支——挂了解密器就一律走字节，因为路径交给引擎读的是密文。
+契约按「字节**或路径**同一个供给口」修订（`docs/mozi/local/ARCHITECTURE.md` 的包体供给条款），
+可选能力 `IDirectPathPayloadProvider` 由 `FileAccessPayloadProvider` 实现，`FileAccessBase` 统一实现既有的 `IPhysicalPathProvider`，
+判定只发生在 `LoadBundleOperation.TryCreateBundleFromDisk` 一处。
+实测（§1）：峰值托管增量 4.94 MB → 0.012–0.023 MB；延迟 2–5× 的预期**没有**兑现，落地数字落在噪声内（`实测`，
+`AssetBundle.LoadFromFileAsync` 在编辑器批处理下未必比 `LoadFromMemory` 快，真机差异需另行实测）。
+新增 `DirectPathPayloadTests` 4 条（路径优先、来源无路径回退字节、挂解密器回退字节、可写盖住内置），全量 EditMode 376 条 0 失败。
 
 ### P2. 每帧遍历从「全量」改为「活跃集」（框架 CPU 的大头）
 
@@ -171,5 +183,6 @@ flowchart LR
 ## 5. 需要你决定
 
 1. 是否接受 §0 改写后的判据，替代「100× / 减半」。
-2. P1 是否允许修订「字节单一供给口」和「解密单一入口」这两条契约。
-3. §3.2 的清单里，哪些功能可以裁掉。
+2. ~~P1 是否允许修订「字节单一供给口」和「解密单一入口」这两条契约。~~ 已定：允许，已按「字节或路径一个供给口」修订并落 Agent Note。
+3. ~~§3.2 的清单里，哪些功能可以裁掉。~~ 已定：清单单一版本（已升至格式 5、兼容读取已删）、双管线保留且统一 SBP 1.21.25 并作为默认；其余候选不做。
+4. 遗留：§3.2 其余候选（诊断报告、编辑器模拟、平台桥接、Samples）不做；`NextAssetSystem` 11 参数透传与 Editor 四窗口表格统一也不做。
