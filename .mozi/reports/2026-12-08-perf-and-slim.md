@@ -84,9 +84,17 @@
 
 ### P3. 消除热路径分配与重复原生调用
 
-- `NativeRequest.IsSucceeded` 和 `AllResults` 每次访问 `AssetBundleRequest.allAssets` 时，引擎都会**新分配一个数组**；`ApplyResult` 对每个句柄各取一次 → 完成时取一次并缓存（`推断`）。
-- `EnginePriority.IsPrioritizable` 每次都查询 `SystemInfo.graphicsDeviceType` → 改为静态缓存。
-- `ProviderBase.MarkSucceeded/MarkFailed` 每次 `ToArray()` → 倒序遍历，或复用缓冲区。
+**已完成（2026-12-08）**：
+
+- `NativeRequest.IsSucceeded` / `AllResults` 不再每次读 `allAssets`（引擎每次访问都新分配数组）：完成后取一次并缓存，未完成时不缓存半成品。
+- `EnginePriority.IsPrioritizable` 改为静态缓存：`SystemInfo.graphicsDeviceType` 在进程内不变。
+- `ProviderBase.MarkSucceeded/MarkFailed` 不再 `ToArray()`：改用实例级快照缓冲；完成回调里释放句柄仍安全（先置解析标志，重入被 `TryResolveRequest` 的 `IsResolved` 拦住）。
+- `PackageManifest.TryGetAsset` 不再无条件 `ToLowerInvariant`：先按原样命中（生成的地址本身就是小写），未命中才走旧归一语义。大小写折叠规则一行未改，`AC8_RuntimeIndices_CaseFoldingUnchanged` 四条钉住等价性。
+
+测量口径：上面四条都是「每次加载省一点」的量级，单次跑动的基准噪声（`busy` 0.13–0.18 ms、`real_first_asset_load` 10.7–30.9 ms）比它们本身大，因此**不以基准数字作为它们的验收证据**——用的是`逐帧 0 分配` 保持 0 B 与全套合约测试不变。
+
+**未完成**：
+
 - `RequestLoadWithDependencies`：每次加载都新建 `List`、闭包和 `remaining` 捕获 → 改为一个池化的依赖等待对象。
 - `ShareKeyOf` 每次加载拼接 3 到 4 段字符串 → 改用 `(address, kind, type)` 结构体作为键。
 - `PackageManifest.TryGetAsset` 每次查询都做 `ToLowerInvariant` 分配 → 字典改用忽略大小写的比较器。注意：`OrdinalIgnoreCase` 与 `ToLowerInvariant` 在少数 Unicode 字符上语义不同，需要先加一条比对测试。

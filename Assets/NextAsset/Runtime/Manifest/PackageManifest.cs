@@ -109,7 +109,19 @@ namespace NextAsset.Manifest
         public bool TryGetAsset(string address, out AssetEntry entry)
         {
             entry = null;
-            return !string.IsNullOrEmpty(address) && m_AssetsByAddress.TryGetValue(address.ToLowerInvariant(), out entry);
+            if (string.IsNullOrEmpty(address))
+            {
+                return false;
+            }
+
+            // 快路径：生成的地址本身就是小写，直接命中就不必再造一个副本。
+            // 慢路径保留原来的 ToLowerInvariant 语义，大小写折叠规则一行未改。
+            if (m_AssetsByAddress.TryGetValue(address, out entry))
+            {
+                return true;
+            }
+
+            return m_AssetsByAddress.TryGetValue(address.ToLowerInvariant(), out entry);
         }
 
         /// <summary>按包名查询；不存在时返回 false 且条目为 null。</summary>

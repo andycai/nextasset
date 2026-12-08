@@ -201,6 +201,20 @@ namespace NextAsset.Manifest.Tests
             Assert.IsFalse(text.Contains("Assets/"), "真机清单不得包含工程路径前缀");
         }
 
+        // 查询快路径（原样命中）与旧路径（ToLowerInvariant 归一）必须等价：
+        // 大小写折叠规则一点没改，改的只是「小写地址不必再造一个副本」。
+        [TestCase("ui/按钮!@#$%^&*()", TestName = "已是小写")]
+        [TestCase("UI/按钮!@#$%^&*()", TestName = "混合大小写")]
+        [TestCase("Ui/按钮!@#$%^&*()", TestName = "首字母大写")]
+        [TestCase("ASSETS/深层/目录/资源_01", TestName = "全大写路径")]
+        public void AC8_RuntimeIndices_CaseFoldingUnchanged(string address)
+        {
+            PackageManifest manifest = BuildManifest();
+
+            Assert.IsTrue(manifest.TryGetAsset(address, out AssetEntry asset), "大小写不应影响命中: " + address);
+            Assert.IsNotNull(asset);
+        }
+
         // AC-8 / REQ-12：通过寻址键、包名与包标识分别查询命中同一条目。
         [Test]
         public void AC8_RuntimeIndices_ResolveAssetAndBundle()

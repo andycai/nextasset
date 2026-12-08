@@ -23,6 +23,9 @@ namespace NextAsset.Loading
     public abstract class ProviderBase
     {
         private readonly List<HandleBase> m_Handles = new List<HandleBase>();
+
+        /// <summary>完成通知的快照缓冲：完成回调里可能释放句柄，必须先快照，但不该每次完成都分配。</summary>
+        private readonly List<HandleBase> m_HandleBuffer = new List<HandleBase>();
         private bool m_Provided;
         private bool m_Destroyed;
 
@@ -224,11 +227,7 @@ namespace NextAsset.Loading
             IsSucceeded = true;
             IsFailed = false;
             Error = string.Empty;
-            var handles = m_Handles.ToArray();
-            for (int i = 0; i < handles.Length; i++)
-            {
-                handles[i].MarkSucceeded();
-            }
+            NotifyHandles(true, string.Empty);
         }
 
         internal void MarkFailed(string error)
@@ -236,11 +235,30 @@ namespace NextAsset.Loading
             IsSucceeded = false;
             IsFailed = true;
             Error = string.IsNullOrEmpty(error) ? "加载失败" : error;
-            var handles = m_Handles.ToArray();
-            for (int i = 0; i < handles.Length; i++)
+            NotifyHandles(false, Error);
+        }
+
+        /// <summary>
+        /// 先快照再通知：完成回调里释放句柄会改动 m_Handles。
+        /// 解析标志已在调用前置位，所以回调里重入也不会再回到这里（TryResolveRequest 先判 IsResolved）。
+        /// </summary>
+        private void NotifyHandles(bool succeeded, string error)
+        {
+            m_HandleBuffer.Clear();
+            m_HandleBuffer.AddRange(m_Handles);
+            for (int i = 0; i < m_HandleBuffer.Count; i++)
             {
-                handles[i].MarkFailed(Error);
+                if (succeeded)
+                {
+                    m_HandleBuffer[i].MarkSucceeded();
+                }
+                else
+                {
+                    m_HandleBuffer[i].MarkFailed(error);
+                }
             }
+
+            m_HandleBuffer.Clear();
         }
     }
 

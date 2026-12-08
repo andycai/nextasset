@@ -204,8 +204,11 @@ namespace NextAsset.Loading
     /// </summary>
     internal static class EnginePriority
     {
-        public static bool IsPrioritizable =>
+        // 每条请求都查一次 SystemInfo 没有必要：设备类型在进程内不变。
+        private static readonly bool s_Prioritizable =
             UnityEngine.SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
+
+        public static bool IsPrioritizable => s_Prioritizable;
 
         /// <summary>
         /// 调度优先级到引擎优先级的映射：底层只认 0(Low)/1(BelowNormal)/2(Normal)/4(High)，
@@ -235,6 +238,7 @@ namespace NextAsset.Loading
         private readonly EEngineResultKind m_Kind;
         private readonly string m_ScenePath;
         private int m_Priority;
+        private UnityEngine.Object[] m_AllAssets;
 
         public NativeRequest(UnityEngine.AsyncOperation native, EEngineResultKind kind, int priority, string scenePath)
         {
@@ -273,7 +277,7 @@ namespace NextAsset.Loading
                         return BundleRequest?.asset != null;
                     case EEngineResultKind.SubAssets:
                     case EEngineResultKind.All:
-                        return (BundleRequest?.allAssets?.Length ?? 0) > 0;
+                        return AllAssetsOf(BundleRequest).Length > 0;
                     case EEngineResultKind.Scene:
                         return Scene.IsValid();
                     default:
@@ -290,7 +294,26 @@ namespace NextAsset.Loading
 
         public UnityEngine.Object Result => m_Kind == EEngineResultKind.Bundle ? Bundle : (UnityEngine.Object)BundleRequest?.asset;
 
-        public UnityEngine.Object[] AllResults => BundleRequest?.allAssets ?? Array.Empty<UnityEngine.Object>();
+        public UnityEngine.Object[] AllResults => AllAssetsOf(BundleRequest);
+
+        /// <summary>
+        /// 引擎每次读 `allAssets` 都会新分配一个数组，而完成路径会反复问「有没有结果」。
+        /// 完成后取一次并缓存；未完成时按原样返回，不把半成品缓存下来。
+        /// </summary>
+        private UnityEngine.Object[] AllAssetsOf(UnityEngine.AssetBundleRequest request)
+        {
+            if (request == null)
+            {
+                return Array.Empty<UnityEngine.Object>();
+            }
+
+            if (!m_Native.isDone)
+            {
+                return request.allAssets ?? Array.Empty<UnityEngine.Object>();
+            }
+
+            return m_AllAssets ?? (m_AllAssets = request.allAssets ?? Array.Empty<UnityEngine.Object>());
+        }
 
         public Scene Scene => string.IsNullOrEmpty(m_ScenePath) ? default : SceneManager.GetSceneByPath(m_ScenePath);
 
