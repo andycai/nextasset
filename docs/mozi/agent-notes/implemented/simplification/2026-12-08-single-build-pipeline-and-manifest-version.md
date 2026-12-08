@@ -28,4 +28,11 @@ Status: implemented
 
 - 好处：读取端不再有版本分叉，字段布局与校验一对一；默认管线换成 SBP 后不再产 `.manifest` 边车，清理逻辑的触发面收窄。
 - 代价：升级到本次版本后，v1..v3 清单必须重新构建才能加载；这是有意的破坏性变更，由 `ManifestDeserializer_RejectsLegacyVersions`（`Assets/NextAsset/Tests/Editor/BuildToolchain/BuildPipelineTests.cs`）钉住。
+
+## 验收证据（2026-12-08）
+
+- 命令（父级 worktree 与独立 worktree 各跑一次，均 `exit=0`、`error CS` 计数 0）：`Unity -batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode -testResults /tmp/<name>.xml`。
+- 结果：`.worktrees/perf-and-slim`（`HEAD=c07775e`）355/349/0；`.worktrees/verify-fc43231`（detached `185a7d5`，冷导入）355/349/0。跳过 6 条均为既有 `[Ignore]` 人工验收项。
+- 红→绿证据：`fc43231` 之前 355/347/2（仅两条新用例红，SBP 确定性用例本来就绿）。
+- 缺口：验收角色（`evidence-auditor`）本次没有 shell 工具，未自行运行命令；上面的独立 worktree 验证由父级执行。
 - 约束：构建切片、下载切片与加载切片都以 SBP 为默认路径验证；要回退到内置管线时必须显式选择 `PipelineName`。
