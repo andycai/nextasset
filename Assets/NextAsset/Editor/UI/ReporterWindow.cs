@@ -167,7 +167,7 @@ namespace NextAsset.Editor
                 m_Report,
                 m_Search,
                 m_Report.Bundles.Count,
-                i => Matches(m_Search, m_Report.Bundles[i].BundleName));
+                i => EditorRowFilter.Matches(m_Search, m_Report.Bundles[i].BundleName));
 
             DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
             m_BundleList.Draw(m_BundleRows.Rows.Count, DrawBundleRow);
@@ -203,8 +203,8 @@ namespace NextAsset.Editor
                 m_Report,
                 m_Search,
                 m_Report.Assets.Count,
-                i => Matches(m_Search, m_Report.Assets[i].Address)
-                    || Matches(m_Search, m_Report.Assets[i].ProjectPath));
+                i => EditorRowFilter.Matches(m_Search, m_Report.Assets[i].Address)
+                    || EditorRowFilter.Matches(m_Search, m_Report.Assets[i].ProjectPath));
 
             DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
             m_AssetList.Draw(m_AssetRows.Rows.Count, DrawAssetRow);
@@ -237,7 +237,7 @@ namespace NextAsset.Editor
                 m_Report,
                 m_Search,
                 m_Report.Redundancies.Count,
-                i => Matches(m_Search, m_Report.Redundancies[i].ProjectPath));
+                i => EditorRowFilter.Matches(m_Search, m_Report.Redundancies[i].ProjectPath));
 
             // 冗余条目数量通常很小，但同样不该每帧重新匹配：保持与另两个列表同一节拍。
             for (int r = 0; r < m_RedundancyRows.Rows.Count; r++)
@@ -286,12 +286,6 @@ namespace NextAsset.Editor
                     EditorStyles.label,
                     GUILayout.Height(EditorGUIUtility.singleLineHeight));
             }
-        }
-
-        private static bool Matches(string search, string value)
-        {
-            return string.IsNullOrEmpty(search)
-                || (value != null && value.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         private void LoadLatest()

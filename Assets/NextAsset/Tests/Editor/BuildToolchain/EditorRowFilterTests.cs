@@ -129,5 +129,28 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.AreEqual(1, filter.RecomputeCount);
             Assert.AreEqual(3, filter.Rows.Count);
         }
+
+        // Matches 是四个窗口共用的判定：原来在报告窗口、收集预览、包体列表各写一遍，语义必须一字不差。
+        [Test]
+        public void Matches_EmptyKeyword_AcceptsEverythingIncludingNull()
+        {
+            Assert.IsTrue(EditorRowFilter.Matches(null, null));
+            Assert.IsTrue(EditorRowFilter.Matches(string.Empty, null));
+            Assert.IsTrue(EditorRowFilter.Matches(string.Empty, "Assets/a.prefab"));
+        }
+
+        [Test]
+        public void Matches_Keyword_IsCaseInsensitiveSubstring()
+        {
+            Assert.IsTrue(EditorRowFilter.Matches("prefab", "Assets/UI/Root.prefab"));
+            Assert.IsTrue(EditorRowFilter.Matches("ASSETS/ui", "Assets/UI/Root.prefab"));
+        }
+
+        [Test]
+        public void Matches_Keyword_DoesNotMatchNullOrAbsentValue()
+        {
+            Assert.IsFalse(EditorRowFilter.Matches("prefab", null), "null 不是命中");
+            Assert.IsFalse(EditorRowFilter.Matches("prefab", "Assets/UI/Root.mat"));
+        }
     }
 }

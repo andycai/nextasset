@@ -22,6 +22,16 @@ namespace NextAsset.Editor
         private string m_AppliedKey;
         private int m_AppliedCount = -1;
 
+        /// <summary>
+        /// 列表过滤的统一判定：空关键词命中一切，否则大小写不敏感的子串匹配；value 为 null 时只在空关键词下命中。
+        /// 报告窗口、收集预览、包体列表都用这一条，避免同一语义在三处各写一遍。
+        /// </summary>
+        public static bool Matches(string keyword, string value)
+        {
+            return string.IsNullOrEmpty(keyword)
+                || (value != null && value.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         /// <summary>当前命中行的下标列表（对应调用方数据源里的位置）。</summary>
         public IReadOnlyList<int> Rows => m_Rows;
 

@@ -91,16 +91,14 @@ namespace NextAsset.Editor.Collector
                 return true;
             }
 
-            if (bundle.BundleName != null
-                && bundle.BundleName.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (EditorRowFilter.Matches(keyword, bundle.BundleName))
             {
                 return true;
             }
 
             for (int i = 0; i < bundle.AssetPaths.Count; i++)
             {
-                if (bundle.AssetPaths[i] != null
-                    && bundle.AssetPaths[i].IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (EditorRowFilter.Matches(keyword, bundle.AssetPaths[i]))
                 {
                     return true;
                 }
@@ -143,8 +141,7 @@ namespace NextAsset.Editor.Collector
             for (int i = 0; i < bundle.AssetPaths.Count; i++)
             {
                 string path = bundle.AssetPaths[i];
-                if (keyword.Length == 0
-                    || (path != null && path.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0))
+                if (EditorRowFilter.Matches(keyword, path))
                 {
                     m_VisibleAssets.Add(path);
                 }
