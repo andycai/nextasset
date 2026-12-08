@@ -8,7 +8,7 @@ namespace NextAsset.FileAccess
     /// 沙盒可写来源：在根目录下提供全部七项能力，并拒绝越出根目录的路径。
     /// 额外提供物理路径解析与移动能力，供下载走「直接落盘」而不是「整包驻留内存」。
     /// </summary>
-    public sealed class SandboxFileAccess : FileAccessBase, IFileMover
+    public sealed class SandboxFileAccess : FileAccessBase, IFileMover, ISelfDecryptingSource
     {
         private readonly string m_RootPath;
         private readonly string m_PackageName;
@@ -19,6 +19,9 @@ namespace NextAsset.FileAccess
             m_RootPath = rootPath;
             m_PackageName = packageName;
         }
+
+        /// <summary>挂了来源级解密时，物理路径拿到的是密文，不能交给引擎按路径读。</summary>
+        public bool DecryptsOnRead => m_Decryptor != null;
 
         /// <summary>挂载包解密逻辑；未挂载时读取原始字节。</summary>
         public void SetDecryptor(IBundleDecryptor decryptor)

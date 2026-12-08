@@ -53,6 +53,19 @@ namespace NextAsset.Loading.Tests
             Assert.IsNull(path);
         }
 
+        // 来源自己会解密时不能交出路径：路径给出去的是密文，引擎按密文读只会报「包体损坏」。
+        [Test]
+        public void TryGetPhysicalPath_RefusesASourceThatDecryptsOnRead()
+        {
+            WriteFile(m_WritableRoot, "bundle-a", new byte[] { 1, 2, 3, 4 });
+            var sandbox = new SandboxFileAccess(m_WritableRoot, "core");
+            sandbox.SetDecryptor(new IdentityDecryptor());
+            var provider = new FileAccessPayloadProvider(null, sandbox);
+
+            Assert.IsFalse(provider.TryGetPhysicalPath("bundle-a", out string path), "会解密的来源不得交出路径");
+            Assert.IsNull(path);
+        }
+
         // 路径可用时：引擎按路径建包，包体一次也不会被读进托管数组。
         [Test]
         public void Load_UsesTheEnginePathRouteWithoutReadingBytes()

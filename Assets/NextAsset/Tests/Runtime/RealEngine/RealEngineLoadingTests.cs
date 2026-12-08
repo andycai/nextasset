@@ -229,8 +229,11 @@ namespace NextAsset.Loading.PlayMode.Tests
             Assert.IsTrue(manifest.Assets.Count >= 1, "加密夹具应至少包含一个资源");
 
             // 先证明夹具确实是密文：未挂解密器时引擎无法识别包体。
-            // 这条负向路径必然让引擎打一条解压失败的错误日志，先在本地声明期望，避免它被判为未处理日志。
-            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Failed to decompress data"));
+            // 本地来源能交物理路径时引擎直接从文件读，失败文案是「读不出包体数据」；交不出路径时
+            // 走字节、文案是「解压失败」。两种都来自引擎，这里都声明为期望，避免被判为未处理日志。
+            LogAssert.Expect(
+                LogType.Error,
+                new System.Text.RegularExpressions.Regex("Failed to (decompress data|read data for the AssetBundle)"));
 
             var files = new BuiltinFileAccess(directory);
             var withoutDecryptor = new ResourcePackage(

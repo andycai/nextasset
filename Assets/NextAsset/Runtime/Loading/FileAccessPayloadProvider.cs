@@ -77,6 +77,10 @@ namespace NextAsset.Loading
             return EPayloadFetchStatus.Failed;
         }
 
+        /// <summary>
+        /// 交出包体的物理路径；来源自己会在读时解密时一律拒绝——路径给出去的是密文，
+        /// 引擎打不开，且失败信息会指向「包体损坏」而不是「没解密」。
+        /// </summary>
         public bool TryGetPhysicalPath(string fileName, out string physicalPath)
         {
             // 与 TryTake 的取值顺序一致：同名的已下载包体必须盖住随包内置的那一份。
@@ -88,6 +92,7 @@ namespace NextAsset.Loading
         {
             physicalPath = null;
             return access is IPhysicalPathProvider paths
+                && !(access is ISelfDecryptingSource self && self.DecryptsOnRead)
                 && access.Exists(fileName)
                 && paths.TryGetPhysicalPath(fileName, out physicalPath, out _)
                 && !string.IsNullOrEmpty(physicalPath);
