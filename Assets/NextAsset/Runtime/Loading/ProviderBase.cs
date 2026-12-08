@@ -38,6 +38,12 @@ namespace NextAsset.Loading
         /// <summary>由资源包维护的复用键；同一复用键只应存在一个提供者。</summary>
         internal string ShareKey { get; set; }
 
+        /// <summary>在资源包活跃集里的位置，只由 ResourcePackage 维护（-1 表示不在集里）。</summary>
+        internal int ActiveIndex { get; set; } = -1;
+
+        /// <summary>销毁时通知资源包立刻摘除自身，由 ResourcePackage 设置。</summary>
+        internal Action<ProviderBase> Retired { get; set; }
+
         /// <summary>创建时调用方给出的优先级。</summary>
         public int BasePriority { get; }
 
@@ -124,6 +130,10 @@ namespace NextAsset.Loading
             loader?.RemoveProvider(this);
             OnDestroy();
             m_Destroyed = true;
+
+            Action<ProviderBase> retired = Retired;
+            Retired = null;
+            retired?.Invoke(this);
         }
 
         /// <summary>开始提供：幂等，只执行一次。</summary>

@@ -29,24 +29,10 @@ namespace NextAsset.Loading.PlayMode.Tests
         private const string PackageName = "DefaultPackage";
         private const int LoadCount = 50;
 
-        // 引擎只接受 ThreadPriority 的合法取值：拿调度器里的任意优先级（如 100）直写
-        // UnityEngine.AsyncOperation.priority 会触发原生断言「Undefined thread priority」，
-        // 那是框架自己的映射缺陷，不该混进基线数字里。
-        private const int BenchPriority = 0;
+        // 用调度器档位（而不是 ThreadPriority 的合法取值）发请求：底层只认 0/1/2/4，
+        // 框架必须自己把任意优先级映射过去，这里故意用非合法值把映射缺陷变成看得见的失败。
+        private const int BenchPriority = 100;
         private const int IdleFrames = 300;
-
-        [SetUp]
-        public void AllowEngineNoise()
-        {
-            // 基准测的是耗时与内存，不是日志契约；包体加载会带出引擎自己的噪声日志（如线程优先级断言）。
-            LogAssert.ignoreFailingMessages = true;
-        }
-
-        [TearDown]
-        public void RestoreLogAssert()
-        {
-            LogAssert.ignoreFailingMessages = false;
-        }
 
         private static string FixtureRoot => Path.Combine(
             Path.GetDirectoryName(Application.dataPath), FixtureRelativePath);

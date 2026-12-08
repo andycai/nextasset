@@ -64,6 +64,24 @@
 | `PriorityScheduler.AdmitWaiting` | 每帧对全部等待项重算排序键、做 `List.Sort`；`RemoveAt(0)` 使准入循环为 O(n²) | 排序结果按逆序存放，从尾部弹出；只在提交、优先级变更或老化步进跨越边界时才置脏重排 | 每帧 O(n log n)→通常 O(1) |
 | `PriorityScheduler.GetLane` | 线性查找 | `Operation` 上直接存它所在的车道 | O(n)→O(1) |
 
+**实测（2026-12-08，`scripts/run-bench.sh`，同一台 macOS 机器）**
+
+第一行（`ResolvePending` 活跃集）已实施；下面三行（`BundleCache.Tick`、`BundleCache.Unload`、`PriorityScheduler`）**未实施**，仍按原状每帧全量遍历。
+
+| 用例 | 改造前 | 改造后 | 倍数 |
+|---|---|---|---|
+| `idle_resolved_providers_5000`（200 包体 / 5000 已解析提供者） | 0.51 ms | 0.0030 ms | ≈170× |
+| `busy_pending_loaders_2000`（2000 在途） | 0.30 ms | 0.1312 ms | ≈2.3× |
+| `real_idle_tick_after_load`（真包体、50 个资源加载完） | 0.0038 ms | 0.0002 ms | ≈19× |
+
+读法：
+
+- 空闲帧从「按全量提供者线性扫描」变成「按未解析集扫描」，5000 个已解析提供者时 60 fps 预算（16.6 ms）里从 3% 降到 0.02%，与预期量级一致。
+- 繁忙帧只降到 2.3× 而不是预期 5–20×：在途提供者本身仍要每帧同步进度与轮询，收益来自去掉了已解析那一半的遍历；剩下的活只要还在途就必须做。
+- 收益必须配契约测试才守得住：`ProviderActiveSetTests` 六条钉住「解析后移出活跃集、在途留在集里、释放立刻回收、空闲后能再加载、失败不每帧重试」。
+- 顺带修掉一个真实缺陷：`EnginePriority` 原先把调度档位直写 `AsyncOperation.priority`，只要有图形设备就会触发原生断言「Undefined thread priority」；现在按 0/1/2/4 映射，基准改用 `priority = 100` 且**不再屏蔽引擎日志**，跑通即证明断言消失。
+- 抖动提示：`real_asset_load_median` 的 p99 与加载期峰值堆在两次运行间差异很大（7.66→23.47 ms、4.94→8.43 MB），这两个数不作为判据，判据是中位耗时与空闲帧。
+
 ### P3. 消除热路径分配与重复原生调用
 
 - `NativeRequest.IsSucceeded` 和 `AllResults` 每次访问 `AssetBundleRequest.allAssets` 时，引擎都会**新分配一个数组**；`ApplyResult` 对每个句柄各取一次 → 完成时取一次并缓存（`推断`）。

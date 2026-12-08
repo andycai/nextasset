@@ -207,11 +207,23 @@ namespace NextAsset.Loading
         public static bool IsPrioritizable =>
             UnityEngine.SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
 
+        /// <summary>
+        /// 调度优先级到引擎优先级的映射：底层只认 0(Low)/1(BelowNormal)/2(Normal)/4(High)，
+        /// 其他取值会被原生层断言「Undefined thread priority」。调用方的优先级是抽象档位，不能直写。
+        /// </summary>
+        public static int Map(int priority)
+        {
+            if (priority <= 0) return 0;
+            if (priority == 1) return 1;
+            if (priority <= 2) return 2;
+            return 4;
+        }
+
         public static void Apply(UnityEngine.AsyncOperation operation, int priority)
         {
             if (operation != null && IsPrioritizable)
             {
-                operation.priority = priority;
+                operation.priority = Map(priority);
             }
         }
     }

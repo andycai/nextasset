@@ -18,6 +18,9 @@ namespace NextAsset.Loading
 
         /// <summary>ResolvePending 与 Destroy 的复用缓冲区：后者每帧都可能遍历全部提供者。</summary>
         private readonly List<ProviderBase> m_ProviderBuffer = new List<ProviderBase>();
+
+        /// <summary>还没解析的提供者：每帧只推进这一集，已解析的不再参与遍历。</summary>
+        private readonly List<ProviderBase> m_ActiveProviders = new List<ProviderBase>();
         private readonly IAssetEngine m_Engine;
         private readonly LoadingSettings m_Settings;
         private bool m_Destroyed;
@@ -75,6 +78,9 @@ namespace NextAsset.Loading
         public PriorityScheduler Scheduler { get; }
 
         public int ProviderCount => m_ProvidersByKey.Count;
+
+        /// <summary>仍在推进（未解析）的提供者数量；空闲时应为 0，而不是留着每帧扫。</summary>
+        public int ActiveProviderCount => m_ActiveProviders.Count;
 
         internal IAssetEngine Engine => m_Engine;
 
@@ -509,6 +515,14 @@ namespace NextAsset.Loading
             foreach (var operation in m_Loads.ToArray()) operation.Cancel();
             Scheduler.RemoveCompleted();
 
+            // 兜底：释放路径会经 Retire 清空活跃集，这里保证即使某个提供者没走释放也不留悬挂引用。
+            for (int i = 0; i < m_ActiveProviders.Count; i++)
+            {
+                m_ActiveProviders[i].ActiveIndex = -1;
+            }
+
+            m_ActiveProviders.Clear();
+
             // 全部句柄已失效：这里必须无条件释放本机包体。依赖边会让「引用计数归零」看起来不成立，
             // 依赖方已随包一起销毁，靠 ForceUnloadUnused 会把依赖包永久留在内存里。
             Cache.ReleaseAll();
@@ -538,29 +552,86 @@ namespace NextAsset.Loading
 
             ProviderBase provider = factory();
             provider.ShareKey = shareKey;
+            provider.Retired = Retire;
             m_ProvidersByKey[shareKey] = provider;
             provider.AttachHandle(handle);
             provider.Provide();
+            if (!provider.IsResolved)
+            {
+                Activate(provider);
+            }
+        }
+
+        /// <summary>把提供者放进活跃集：已解析的放进来就是每帧空转，所以只在未解析时调用。</summary>
+        private void Activate(ProviderBase provider)
+        {
+            if (provider.ActiveIndex >= 0)
+            {
+                return;
+            }
+
+            provider.ActiveIndex = m_ActiveProviders.Count;
+            m_ActiveProviders.Add(provider);
+        }
+
+        /// <summary>把提供者移出活跃集：靠位置换除法做到 O(1)，释放大批句柄时不会退化成平方级。</summary>
+        private void Deactivate(ProviderBase provider)
+        {
+            int index = provider.ActiveIndex;
+            if (index < 0)
+            {
+                return;
+            }
+
+            int last = m_ActiveProviders.Count - 1;
+            if (index != last)
+            {
+                ProviderBase moved = m_ActiveProviders[last];
+                m_ActiveProviders[index] = moved;
+                moved.ActiveIndex = index;
+            }
+
+            m_ActiveProviders.RemoveAt(last);
+            provider.ActiveIndex = -1;
+        }
+
+        /// <summary>
+        /// 提供者被销毁（最后一个句柄释放）时立刻摘除：共享表与活跃集都不能等下一帧才干净，
+        /// 否则已释放的包体会挂到下一个 Tick 才从内存里消失。
+        /// </summary>
+        private void Retire(ProviderBase provider)
+        {
+            if (provider.ShareKey != null
+                && m_ProvidersByKey.TryGetValue(provider.ShareKey, out ProviderBase current)
+                && ReferenceEquals(current, provider))
+            {
+                m_ProvidersByKey.Remove(provider.ShareKey);
+            }
+
+            Deactivate(provider);
         }
 
         private void ResolvePending()
         {
             // 复用缓冲区：宿主每帧调用，不能每帧 new 一个列表。
             m_ProviderBuffer.Clear();
-            foreach (ProviderBase provider in m_ProvidersByKey.Values)
-            {
-                m_ProviderBuffer.Add(provider);
-            }
+            m_ProviderBuffer.AddRange(m_ActiveProviders);
 
+            // 只推进未解析的提供者：已解析的由 Attach 直接复用结果，不需要每帧再问一遍。
             for (int i = 0; i < m_ProviderBuffer.Count; i++)
             {
-                m_ProviderBuffer[i].RefreshProgress();
-                m_ProviderBuffer[i].TryResolveRequest();
-                if (m_ProviderBuffer[i].IsDestroyed
-                    && m_ProvidersByKey.TryGetValue(m_ProviderBuffer[i].ShareKey, out var current)
-                    && ReferenceEquals(current, m_ProviderBuffer[i]))
+                ProviderBase provider = m_ProviderBuffer[i];
+                if (provider.IsDestroyed)
                 {
-                    m_ProvidersByKey.Remove(m_ProviderBuffer[i].ShareKey);
+                    // 销毁路径本应已摘除，这里只兜底，不参与常规推进。
+                    Deactivate(provider);
+                    continue;
+                }
+
+                provider.RefreshProgress();
+                if (provider.TryResolveRequest())
+                {
+                    Deactivate(provider);
                 }
             }
 
