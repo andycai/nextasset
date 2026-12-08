@@ -6,7 +6,9 @@ using UnityEngine;
 
 namespace NextAsset.Editor
 {
-    /// <summary>NextAsset 编辑器窗口共用的 IMGUI 工具：分节、提示、字节/耗时格式化与字符串列表编辑。</summary>
+    /// <summary>
+    /// NextAsset 编辑器窗口共用的 IMGUI 工具：分节、提示、只读行、表头、路径行、字节/耗时格式化与字符串列表编辑。
+    /// </summary>
     internal static class EditorGuiKit
     {
         public static void Section(string title)

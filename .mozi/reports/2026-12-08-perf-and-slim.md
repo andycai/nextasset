@@ -243,3 +243,37 @@ flowchart LR
 不是优化对象；冷 56 s 与热 9.5 s 的差是 SBP 的内容管线缓存，不是我们的代码。
 下一步要动它，得先在 `ScriptableBundlePayloadWriter` 里把这一阶段再切开（准备 → `BuildAssetBundles` → 收尾校验），
 否则任何「优化」都无法归因。本轮到此为止，**不做未经测量的改动**。
+
+### 6.3 编辑器四窗口统一：先量「还剩多少重复」（`实测`，2026-12-09）
+
+动手前先把四个窗口读了一遍，结论和原判断不同：**统一已经做了九成**。四个窗口早已共用
+`VirtualListState`（虚拟列表 + `DrawRow` 列渲染）、`EditorRowFilter`（过滤缓存）、`EditorGuiKit`（分节、提示、路径行、格式化），
+真正还在各写一遍的只剩三处：
+
+| 重复 | 原来在哪 | 现在 |
+|---|---|---|
+| 大小写不敏感子串判定 | `ReporterWindow.Matches` + `CollectorPreviewModel` 三处手写 | `EditorRowFilter.Matches`（3 条测试钉住空关键词/大小写/null） |
+| 表头行 | `ReporterWindow.DrawHeader` + `CollectorWindow.DrawPreviewAssetHeader` 硬编码宽度 | `EditorGuiKit.TableHeader(columns, widths)` |
+| 只读「标签 / 值」行 | `ReporterWindow.Row`（17 个调用点） | `EditorGuiKit.ReadOnlyRow(label, value)` |
+
+行数变化：`ReporterWindow.cs` 366 → 330，`CollectorWindow.cs` 796 → 792，`EditorGuiKit.cs` 95 → 127，`EditorRowFilter.cs` 73 → 83。
+净减 56 行「同一语义的第二份实现」，同时把唯一没测过的判定（过滤谓词）补上了测试。
+
+**没有做的**：把四个窗口塞进一个「窗口框架」。它们的差异是布局与交互，不是重复代码；再往上抽象只会把每种窗口的特例
+搬进一个 if 分支集合里，读者要同时理解五个东西才能改一处。等价性证据：EditMode 383 条用例（374 基线 + 3 新 + 6 跳过）全绿，
+无新增 `error CS`；IMGUI 布局没有自动化覆盖，靠逐行比对 + 非作者冷读（见 6.4）。
+
+### 6.4 非作者冷读（`实测`，2026-12-09）
+
+按重构流程派了一名非作者角色，只给它两个提交（`ec528d4`、`52b054c`），要求回答「可观察行为是否一致」。它没有 shell，
+改用「旧快照（`perf/slim` worktree，父提交 `d9c23c5`）× 新快照（`main` HEAD）」逐行比对，并用行号锚点证明改动边界
+（报告窗口 297/321/345/357 → 261/285/309/321，统一 −36；收集窗口 628/784 → 624/780，统一 −4；两者与「只删了三个私有方法」吻合）。
+
+**结论：OK，未发现行为差异。** 它逐条确认了空/null 关键词、大小写、null 值、列宽、样式、控件顺序、17 个调用点的标签与取值、
+选择高亮与 `ResetScroll`、以及行数统计路径（`EditorRowFilter.Ensure` 新旧逐字相同）。两条 P2 都已处理：
+
+1. `EditorGuiKit` 的类级注释没提新增的 `ReadOnlyRow` / `TableHeader` → 注释补齐。
+2. `EditorRowFilter.Matches`「空关键词命中一切」容易被误读成已统一空白处理；实际两个调用方对空白关键词的语义不同
+   （收集预览 Trim 后当无过滤，报告窗口按空格子串匹配）→ 注释写明「这里不做 Trim，由调用方决定」，行为不变。
+
+它明说的缺口：没有跑测试（我复跑全量 EditMode，383 用例 / 377 通过 / 6 跳过 / 0 失败），且「旧快照 == 父提交」是用行号算术推断而非直接读 diff。

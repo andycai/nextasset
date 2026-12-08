@@ -25,6 +25,7 @@ namespace NextAsset.Editor
         /// <summary>
         /// 列表过滤的统一判定：空关键词命中一切，否则大小写不敏感的子串匹配；value 为 null 时只在空关键词下命中。
         /// 报告窗口、收集预览、包体列表都用这一条，避免同一语义在三处各写一遍。
+        /// 这里**不做 Trim**：调用方决定空白关键词算「无过滤」还是「按空格匹配」，两种语义目前都存在。
         /// </summary>
         public static bool Matches(string keyword, string value)
         {
