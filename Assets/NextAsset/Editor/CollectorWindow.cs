@@ -597,13 +597,9 @@ namespace NextAsset.Editor
 
         private void DrawPreviewAssetHeader()
         {
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                EditorGUILayout.LabelField("工程路径", EditorStyles.miniBoldLabel, GUILayout.Width(240f));
-                EditorGUILayout.LabelField("寻址键", EditorStyles.miniBoldLabel, GUILayout.Width(180f));
-                EditorGUILayout.LabelField("依赖", EditorStyles.miniBoldLabel, GUILayout.Width(40f));
-                EditorGUILayout.LabelField("标签 / 共享", EditorStyles.miniBoldLabel);
-            }
+            EditorGuiKit.TableHeader(
+                new[] { "工程路径", "寻址键", "依赖", "标签 / 共享" },
+                new[] { 240f, 180f, 40f, 0f });
         }
 
         private void DrawPreviewAssetRow(int index, Rect row)

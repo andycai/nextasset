@@ -23,6 +23,38 @@ namespace NextAsset.Editor
             }
         }
 
+        /// <summary>只读的「标签 / 值」行：标签定宽，值可选中复制。</summary>
+        public static void ReadOnlyRow(string label, string value, float labelWidth = 110f)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField(label, GUILayout.Width(labelWidth));
+                EditorGUILayout.SelectableLabel(
+                    value ?? string.Empty,
+                    EditorStyles.label,
+                    GUILayout.Height(EditorGUIUtility.singleLineHeight));
+            }
+        }
+
+        /// <summary>表头行：宽度为 0 的列拉伸占满剩余宽度，其余按像素定宽。</summary>
+        public static void TableHeader(string[] columns, float[] widths)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                for (int i = 0; i < columns.Length; i++)
+                {
+                    if (widths != null && i < widths.Length && widths[i] > 0f)
+                    {
+                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel, GUILayout.Width(widths[i]));
+                    }
+                    else
+                    {
+                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel);
+                    }
+                }
+            }
+        }
+
         /// <summary>只读路径行：显示路径并提供「打开」按钮；目录不存在时按钮禁用。</summary>
         public static void PathRow(string label, string path, string openLabel = "打开")
         {

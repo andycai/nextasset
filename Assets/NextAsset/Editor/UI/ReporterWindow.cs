@@ -130,27 +130,27 @@ namespace NextAsset.Editor
         private void DrawSummary()
         {
             EditorGuiKit.Section("构建概要");
-            Row("包名", m_Report.PackageName);
-            Row("包版本", m_Report.PackageVersion);
+            EditorGuiKit.ReadOnlyRow("包名", m_Report.PackageName);
+            EditorGuiKit.ReadOnlyRow("包版本", m_Report.PackageVersion);
             if (!string.IsNullOrEmpty(m_Report.PackageNote))
             {
-                Row("包备注", m_Report.PackageNote);
+                EditorGuiKit.ReadOnlyRow("包备注", m_Report.PackageNote);
             }
 
-            Row("构建管线", m_Report.Pipeline);
-            Row("目标平台", m_Report.BuildTarget);
-            Row("Unity 版本", m_Report.UnityVersion);
-            Row("命名样式", m_Report.FileNameStyle);
-            Row("压缩方式", m_Report.Compression);
-            Row("构建时间", m_Report.BuildTimeUtc);
-            Row("构建耗时", EditorGuiKit.FormatSeconds(m_Report.BuildSeconds));
-            Row("资源总数", m_Report.AssetCount.ToString());
-            Row("包体总数", m_Report.BundleCount.ToString());
-            Row("资源源大小", EditorGuiKit.FormatBytes(m_Report.TotalAssetBytes));
-            Row("包体总大小", EditorGuiKit.FormatBytes(m_Report.TotalBundleBytes));
-            Row("关键标签", m_Report.CriticalTag);
-            Row("关键资源占比", m_Report.CriticalBudgetRatio.ToString("0.###"));
-            Row("冗余资源数", m_Report.Redundancies.Count.ToString());
+            EditorGuiKit.ReadOnlyRow("构建管线", m_Report.Pipeline);
+            EditorGuiKit.ReadOnlyRow("目标平台", m_Report.BuildTarget);
+            EditorGuiKit.ReadOnlyRow("Unity 版本", m_Report.UnityVersion);
+            EditorGuiKit.ReadOnlyRow("命名样式", m_Report.FileNameStyle);
+            EditorGuiKit.ReadOnlyRow("压缩方式", m_Report.Compression);
+            EditorGuiKit.ReadOnlyRow("构建时间", m_Report.BuildTimeUtc);
+            EditorGuiKit.ReadOnlyRow("构建耗时", EditorGuiKit.FormatSeconds(m_Report.BuildSeconds));
+            EditorGuiKit.ReadOnlyRow("资源总数", m_Report.AssetCount.ToString());
+            EditorGuiKit.ReadOnlyRow("包体总数", m_Report.BundleCount.ToString());
+            EditorGuiKit.ReadOnlyRow("资源源大小", EditorGuiKit.FormatBytes(m_Report.TotalAssetBytes));
+            EditorGuiKit.ReadOnlyRow("包体总大小", EditorGuiKit.FormatBytes(m_Report.TotalBundleBytes));
+            EditorGuiKit.ReadOnlyRow("关键标签", m_Report.CriticalTag);
+            EditorGuiKit.ReadOnlyRow("关键资源占比", m_Report.CriticalBudgetRatio.ToString("0.###"));
+            EditorGuiKit.ReadOnlyRow("冗余资源数", m_Report.Redundancies.Count.ToString());
 
             if (m_Report.CriticalBudgetExceeded)
             {
@@ -169,7 +169,7 @@ namespace NextAsset.Editor
                 m_Report.Bundles.Count,
                 i => EditorRowFilter.Matches(m_Search, m_Report.Bundles[i].BundleName));
 
-            DrawHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
+            EditorGuiKit.TableHeader(new[] { "包名", "交付文件名", "大小", "资源数", "CRC32", "标签" }, new[] { 0f, 0f, 80f, 56f, 76f, 100f });
             m_BundleList.Draw(m_BundleRows.Rows.Count, DrawBundleRow);
             if (m_BundleRows.Rows.Count == 0)
             {
@@ -206,7 +206,7 @@ namespace NextAsset.Editor
                 i => EditorRowFilter.Matches(m_Search, m_Report.Assets[i].Address)
                     || EditorRowFilter.Matches(m_Search, m_Report.Assets[i].ProjectPath));
 
-            DrawHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
+            EditorGuiKit.TableHeader(new[] { "寻址键", "工程路径", "所属包", "大小" }, new[] { 0f, 0f, 0f, 80f });
             m_AssetList.Draw(m_AssetRows.Rows.Count, DrawAssetRow);
             if (m_AssetRows.Rows.Count == 0)
             {
@@ -255,36 +255,6 @@ namespace NextAsset.Editor
             if (m_RedundancyRows.Rows.Count == 0)
             {
                 EditorGuiKit.Hint("没有匹配的冗余资源。");
-            }
-        }
-
-        private static void DrawHeader(string[] columns, float[] widths)
-        {
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                for (int i = 0; i < columns.Length; i++)
-                {
-                    if (widths[i] > 0f)
-                    {
-                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel, GUILayout.Width(widths[i]));
-                    }
-                    else
-                    {
-                        EditorGUILayout.LabelField(columns[i], EditorStyles.miniBoldLabel);
-                    }
-                }
-            }
-        }
-
-        private static void Row(string label, string value)
-        {
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                EditorGUILayout.LabelField(label, GUILayout.Width(110f));
-                EditorGUILayout.SelectableLabel(
-                    value ?? string.Empty,
-                    EditorStyles.label,
-                    GUILayout.Height(EditorGUIUtility.singleLineHeight));
             }
         }
 
