@@ -14,7 +14,7 @@ Status: implemented
 
 **清单只保留一个版本。** 删掉 `MinSupportedFormatVersion` 与读取端按版本号分叉的分支（v1 缺命名样式与 CRC 的补齐、v1/v2 缺包内加载键的补齐）。读取端只接受 `CurrentFormatVersion`，序列化端只写这一种布局。版本守卫在 `PackageManifest` 构造函数（主路径，非法状态造不出来），`ManifestSerializer.ToBytes` 作为公有 API 入口再拦一次（兜底）。
 
-**v4 末尾的原生文件段继续容忍。** 该字段写端恒 0，但 [2026-11-04 的移除记录](2026-11-04-drop-raw-file-delivery.md) 已定下「读到条目就丢弃、不判格式错误」：同版本号下确有带条目的历史产物，而条目本身已无任何读路径。单一版本化不取消这条容忍——它按布局读，不按版本号分叉。
+**v4 末尾的原生文件段继续容忍。** 该字段写端恒 0，但 [2026-11-04 的移除记录](2026-11-04-drop-raw-file-delivery.md) 已定下「读到条目就丢弃、不判格式错误」：同版本号下确有带条目的历史产物，而条目本身已无任何读路径。段落布局由移除前的写端锚定（`git show 182e9c4^:Assets/NextAsset/Runtime/Manifest/ManifestSerializer.cs`：`int32 计数 + (string 寻址键, string 文件名, int64 大小, uint32 CRC32) × N`）。单一版本化不取消这条容忍——它按布局读，不按版本号分叉。
 
 ## 曾考虑的替代方案
 

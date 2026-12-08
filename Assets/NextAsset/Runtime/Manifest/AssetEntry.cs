@@ -14,7 +14,7 @@ namespace NextAsset.Manifest
     /// </summary>
     public sealed class AssetEntry
     {
-        /// <summary>旧调用方构造：包内加载键与展示名相同（v1/v2 清单的形态）。</summary>
+        /// <summary>包内加载键与展示名相同的调用方（编辑器模拟、测试）：加载键取展示名。</summary>
         public AssetEntry(string address, int bundleIndex, string assetName, int[] dependencyBundleIndices)
             : this(address, bundleIndex, assetName, assetName, dependencyBundleIndices)
         {

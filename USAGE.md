@@ -1326,6 +1326,7 @@ public PackageManifest(
 
 ```csharp
 public AssetEntry(string address, int bundleIndex, string assetName, string assetPath, int[] dependencyBundleIndices);
+public AssetEntry(string address, int bundleIndex, string assetName, int[] dependencyBundleIndices);  // 加载键取展示名
 
 public string Address { get; }
 public int BundleIndex { get; }
@@ -1335,7 +1336,7 @@ public int[] DependencyBundleIndices { get; }
 ```
 
 - `AssetName` 是包内展示名。真机清单里是资源文件名（带扩展名）；编辑器模拟清单里场景条目保留工程路径，其余资源仍是文件名。
-- `AssetPath` 是包内加载键（v4 起独立于展示名）。真机清单里是小写完整资源路径；为空时 `TryResolveLoadName` 失败，加载报「无法解析包内加载名」。
+- `AssetPath` 是包内加载键（v4 起独立于展示名）。真机清单里是小写完整资源路径；传空则由构造函数回落成 `AssetName`，因此 4 参数构造出来的条目按展示名加载。
 - `DependencyBundleIndices` 是依赖包在 `Bundles` 数组里的下标。
 
 #### `BundleEntry`
@@ -1369,11 +1370,11 @@ int32   资源条目数
 int32   包条目数
   重复：string 包名 / string 文件哈希 / uint32 CRC32 / int64 文件大小
         / string 数组 包内主资源寻址键 / string 数组 标签
-int32   原生文件计数（恒 0，已移除能力的占位）
+int32   原生文件计数 + 条目（已移除能力的遗留段）
 uint32  明文 CRC32（小端）
 ```
 
-`string` 与数组都是「int32 长度 + 内容」。读取端遇到越界、长度不符或版本不等于 `CurrentFormatVersion` 一律失败，不返回半填充对象；没有按版本号分叉的兼容读取，抬版本号同时要重新构建全部产物。
+`string` 与数组都是「int32 长度 + 内容」。读取端遇到越界、长度不符或版本不等于 `CurrentFormatVersion` 一律失败，不返回半填充对象；没有按版本号分叉的兼容读取，抬版本号同时要重新构建全部产物。唯一的例外是末尾的原生文件段：写端计数恒为 0，读端仍按布局读满 `string 寻址键 / string 文件名 / int64 大小 / uint32 CRC32` 并丢弃，使同版本号但带条目的历史产物照常加载。
 
 完整性：
 
@@ -1406,8 +1407,8 @@ public static class ManifestExample
     {
         var assets = new[]
         {
-            new AssetEntry("ui/home", 0, "home.prefab", Array.Empty<int>()),
-            new AssetEntry("config/app", 1, "app.json", new[] { 0 }),
+            new AssetEntry("ui/home", 0, "home.prefab", "assets/nextasset/samples/ui/home.prefab", Array.Empty<int>()),
+            new AssetEntry("config/app", 1, "app.json", "assets/nextasset/samples/config/app.json", new[] { 0 }),
         };
 
         var bundles = new[]

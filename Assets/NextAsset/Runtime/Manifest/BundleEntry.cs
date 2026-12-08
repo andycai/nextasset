@@ -34,7 +34,7 @@ namespace NextAsset.Manifest
 
         public string FileHash { get; }
 
-        /// <summary>文件 CRC32；旧清单没有该字段时为 0，表示下载侧退回按 FileHash 校验。</summary>
+        /// <summary>文件 CRC32；为 0 时下载侧改按 FileHash 校验。</summary>
         public uint FileCrc { get; }
 
         public long FileSize { get; }
