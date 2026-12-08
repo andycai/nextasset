@@ -382,7 +382,9 @@ namespace NextAsset.Loading
                 return 0L;
             }
 
-            long total = RemainingBytesOf(bundle, new HashSet<string>(StringComparer.Ordinal));
+            // 一次调用共用一个已访问集合：每个包体只应计一次，逐包新建集合等于没去重。
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            long total = RemainingBytesOf(bundle, visited);
             if (entry.DependencyBundleIndices != null)
             {
                 for (int i = 0; i < entry.DependencyBundleIndices.Count; i++)
@@ -393,8 +395,7 @@ namespace NextAsset.Loading
                         continue;
                     }
 
-                    total += RemainingBytesOf(
-                        Manifest.Bundles[index], new HashSet<string>(StringComparer.Ordinal));
+                    total += RemainingBytesOf(Manifest.Bundles[index], visited);
                 }
             }
 
@@ -442,30 +443,29 @@ namespace NextAsset.Loading
             return Cache.ReleaseAll();
         }
 
-        /// <summary>该文件名是否仍被当前清单引用：清理磁盘时不能删掉在用的包体。</summary>
-        internal bool IsFileNameInUse(string fileName)
+        /// <summary>
+        /// 当前清单引用的全部包体文件名：磁盘清理要对每个文件判一次是否在用，
+        /// 逐个文件扫清单是 O(文件数 × 包体数)，一次建集后是 O(文件数 + 包体数)。
+        /// </summary>
+        internal HashSet<string> InUseFileNames()
         {
-            if (string.IsNullOrEmpty(fileName) || Manifest == null)
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            if (Manifest == null)
             {
-                return false;
+                return names;
             }
 
             var bundles = Manifest.Bundles;
             for (int i = 0; i < bundles.Count; i++)
             {
                 BundleEntry bundle = bundles[i];
-                if (bundle == null)
+                if (bundle != null)
                 {
-                    continue;
-                }
-
-                if (string.Equals(bundle.GetFileName(Manifest.OutputNameStyle), fileName, StringComparison.Ordinal))
-                {
-                    return true;
+                    names.Add(bundle.GetFileName(Manifest.OutputNameStyle));
                 }
             }
 
-            return false;
+            return names;
         }
 
         /// <summary>当前状态转储：供工单与日志使用；不含本地绝对路径。</summary>

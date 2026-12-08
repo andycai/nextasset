@@ -97,14 +97,22 @@
 
 - `RequestLoadWithDependencies`：每次加载都新建 `List`、闭包和 `remaining` 捕获 → 改为一个池化的依赖等待对象。
 - `ShareKeyOf` 每次加载拼接 3 到 4 段字符串 → 改用 `(address, kind, type)` 结构体作为键。
+
+这两条**本轮不做**，理由是：省下的是每次加载几十字节，而现有基准的跑动间噪声（`real_first_asset_load` 10.7–30.9 ms）比它们大两个数量级，无法用数字证伪；而结构体键要改动提供者共享表、`Retire` 比对与加载器记账，风险与可验证收益不成比例。留作已知项。
 - `PackageManifest.TryGetAsset` 每次查询都做 `ToLowerInvariant` 分配 → 字典改用忽略大小写的比较器。注意：`OrdinalIgnoreCase` 与 `ToLowerInvariant` 在少数 Unicode 字符上语义不同，需要先加一条比对测试。
 - `GetDownloadSize` 为每个依赖新建一个 `HashSet`，因此去重形同虚设 → 整次调用共用一个集合。
 
 ### P4. 非每帧但规模敏感的路径
 
-- `ClearCacheOperation` 对每个磁盘文件调用 `IsFileNameInUse`，后者遍历全部包 → 总体 O(F·B)，改为预建 `HashSet` 后为 O(F+B)。
-- `EditorAssetEngine.TryResolveLoadName` 为了判断资源是否存在而**真正加载资源** → 改用 `AssetDatabase.AssetPathToGUID` 判空。编辑器模拟模式收益明显（`推断`）。
-- 构建侧（`CollectorRunner`、`ManifestWriter`、`AssetDependencyDatabase`）本轮**未读**，收益未知，放在 P0 基线之后单独评估。
+**已完成（2026-12-08）**：
+
+- `ClearCacheOperation` 不再对每个磁盘文件扫一遍清单：一次建 `HashSet`（`ResourcePackage.InUseFileNames`），从 O(F·B) 降到 O(F+B)。`CacheMaintenanceTests.ClearCache_Disk_RemovesOnlyStaleFiles` 继续钉住「在用不删、陈旧删」。
+- `EditorAssetEngine.TryResolveLoadName` 不再为了判存在而 `LoadAssetAtPath`（会真的实例化资源）：改用 `AssetDatabase.AssetPathToGUID` 判空。
+- `GetDownloadSize` 的去重原来形同虚设（每个包体新建一个「已访问」集合）：改为一次调用共用一个集合；新增 `DownloadSizeTests` 三条钉住「主包体重复、依赖重复都只计一次」。这是**行为修正**，不只是性能。
+
+**未做**：
+
+- 构建侧（`CollectorRunner`、`ManifestWriter`、`AssetDependencyDatabase`）本轮未读，收益未知，需单独评估。
 
 ### 收益预期汇总（全部为 `推断` 或 `猜测`，以 P0 实测为准）
 

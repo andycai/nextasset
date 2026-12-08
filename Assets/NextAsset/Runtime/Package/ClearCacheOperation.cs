@@ -100,11 +100,12 @@ namespace NextAsset.Loading
                 return;
             }
 
+            HashSet<string> inUse = m_Package.InUseFileNames();
             for (int i = 0; i < files.Count; i++)
             {
                 string full = files[i];
                 string name = FileNameOf(full);
-                if (string.IsNullOrEmpty(name) || m_Package.IsFileNameInUse(name))
+                if (string.IsNullOrEmpty(name) || inUse.Contains(name))
                 {
                     continue;
                 }

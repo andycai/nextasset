@@ -409,7 +409,11 @@ namespace NextAsset.Loading
         /// </summary>
         public bool TryResolveLoadName(string address, string assetPath, out string loadName)
         {
-            if (!string.IsNullOrEmpty(assetPath) && UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetPath) != null)
+            // 只判「这个工程路径是不是一个资源」，不真的把资源加载出来：
+            // 每个加载入口都会走这里，LoadAssetAtPath 会为了判空而实例化整个资源。
+            // 目录在 AssetPathToGUID 里也有 GUID，但清单里的加载键只会是资源路径（构建期收集的资产），不是目录。
+            if (!string.IsNullOrEmpty(assetPath)
+                && !string.IsNullOrEmpty(UnityEditor.AssetDatabase.AssetPathToGUID(assetPath)))
             {
                 loadName = assetPath;
                 return true;
