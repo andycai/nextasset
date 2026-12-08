@@ -166,11 +166,25 @@ namespace NextAsset.Manifest
                 }
             }
 
-            // 末尾是已移除的原生文件计数位：布局保留、写入恒 0。读到非 0 说明字节不是本版本写的。
-            if (!reader.TryReadInt32(out int rawFileCount) || rawFileCount != 0)
+            // 末尾的原生文件计数位：能力已移除、写端恒写 0，但历史上（v4 引入到能力移除之间）确有带条目的
+            // 产物。条目已没有任何读路径，整段读出后丢弃，而不是把这类同版本号的产物判成损坏。
+            // 见 docs/mozi/agent-notes/implemented/simplification/2026-11-04-drop-raw-file-delivery.md。
+            if (!reader.TryReadInt32(out int rawFileCount) || rawFileCount < 0 || rawFileCount > reader.Remaining)
             {
-                error = "清单原生文件计数字段必须为 0：" + reader.Error;
+                error = "清单原生文件数量非法：" + reader.Error;
                 return false;
+            }
+
+            for (int i = 0; i < rawFileCount; i++)
+            {
+                if (!reader.TryReadString(out _)
+                    || !reader.TryReadString(out _)
+                    || !reader.TryReadInt64(out _)
+                    || !reader.TryReadUInt32(out _))
+                {
+                    error = "原生文件条目 " + i + " 读取失败：" + reader.Error;
+                    return false;
+                }
             }
 
             if (reader.Remaining != 0)

@@ -127,10 +127,11 @@ namespace NextAsset.Manifest.Tests
             }
         }
 
-        // 清单只保留一个版本：末尾的原生文件计数位是恒 0 的占位，读到非 0 说明字节不是本版本写的。
-        // 判定点是「拒收而不静默丢弃」：恢复跳过逻辑，这条会以「读成功」变红。
+        // v4 末尾的原生文件段（含条目）仍能读入，条目丢弃，资源与包不受影响。
+        // 判定点是「丢弃而不报错」：撑掉读取端的丢弃块，这条会以「清单含多余尾部字节」变红。
+        // 历史产物里真有这种条目（v4 引入到原生文件能力移除之间），同版本号下不能判成损坏。
         [Test]
-        public void NonZeroRawFileCount_IsRejected()
+        public void V4_LegacyRawSection_IsReadAndDropped()
         {
             var writer = new BufferWriter();
             writer.WriteInt32(PackageManifest.CurrentFormatVersion);
@@ -152,7 +153,7 @@ namespace NextAsset.Manifest.Tests
             writer.WriteString("hotfixdll");
             writer.WriteInt32(0);
 
-            // 旧产物：末尾带两个原生文件条目（该能力已移除，布局位置被占位计数取代）。
+            // 旧产物：末尾带两个原生文件条目（该能力已移除，条目已无读路径）。
             writer.WriteInt32(2);
             for (int i = 0; i < 2; i++)
             {
@@ -162,13 +163,14 @@ namespace NextAsset.Manifest.Tests
                 writer.WriteUInt32(0u);
             }
 
-            Assert.IsFalse(ManifestDeserializer.TryRead(
+            Assert.IsTrue(ManifestDeserializer.TryRead(
                 writer.ToArray(),
                 new ManifestReadOptions { VerifyIntegrity = false },
                 out PackageManifest manifest,
-                out string error));
-            Assert.IsNull(manifest);
-            StringAssert.Contains("原生文件", error);
+                out string error), error);
+            Assert.AreEqual(1, manifest.Assets.Count);
+            Assert.AreEqual(1, manifest.Bundles.Count);
+            Assert.AreEqual("core", manifest.Bundles[0].BundleName);
         }
 
         // T-02 DoD：同一对象重复写入得到字节相等的两次结果。

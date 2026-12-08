@@ -154,7 +154,7 @@ await update;
 | 窗口 | 用途 |
 |---|---|
 | Collector Window | 创建/选择收集配置，增删与排序收集组，编辑打包策略、寻址规则、忽略规则与标签；执行收集预览并保存资产 |
-| Builder Window | 选择构建设置与构建管线（`AssetBundle` / `EditorSimulate`），执行构建/收集预览/清理，查看阶段耗时与产物路径 |
+| Builder Window | 选择构建设置与构建管线（`ScriptableBundle` 默认 / `AssetBundle` / `EditorSimulate`），执行构建/收集预览/清理，查看阶段耗时与产物路径 |
 | Reporter Window | 载入 `<包名>_<版本>.report`，按概览、资源包、资源、冗余四个视图复核构建结论 |
 
 构建设置是 `BuildSettings` 资产（`Create > NextAsset > Build Settings`），记录收集配置、包名与版本、包备注、包体命名样式、输出目录、管线、压缩方式与首包拷贝开关。
@@ -181,7 +181,7 @@ await update;
   -executeMethod NextAsset.Editor.Build.BuildCommand.BuildFromSettings \
   -nextAssetConfig "Assets/Path/CollectorConfig.asset" \
   -nextAssetOutput "Bundles/CI" \
-  -nextAssetPipeline AssetBundle \
+  -nextAssetPipeline ScriptableBundle \
   -logFile Logs/build.log
 ```
 
@@ -192,7 +192,7 @@ await update;
 | `-nextAssetConfig` | 收集配置资产路径 |
 | `-nextAssetOutput` | 包根目录（默认 `Bundles/<平台>/<包名>`） |
 | `-nextAssetPackage` | 要构建的收集包名；`all` 依次构建配置里全部启用的包 |
-| `-nextAssetPipeline` | `AssetBundle` 或 `EditorSimulate` |
+| `-nextAssetPipeline` | `ScriptableBundle`（默认）/ `AssetBundle` / `EditorSimulate` |
 | `-nextAssetNameStyle` | `BundleName` / `BundleName_HashName` / `HashName` |
 | `-nextAssetCopy` | 首包拷贝五档之一 |
 | `-nextAssetCopyTags` | 按标签拷贝时的标签（分号分隔） |

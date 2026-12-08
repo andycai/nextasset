@@ -1320,20 +1320,22 @@ public PackageManifest(
 | `TryGetBundle(string bundleName, out BundleEntry entry)` | 按包名查询 |
 | `TryGetBundleByIdentifier(string bundleIdentifier, out BundleEntry entry)` | 按包标识查询；当前包标识默认等于包名 |
 
-`BuildIndices` 会跳过空地址、空包名的条目。重复地址以后者覆盖前者；收集阶段应该先用 `AddressConflictChecker` 拦住重复。
+`BuildIndices` 遇到重复地址（`PackageManifest.cs:75`）或重复包名（`:87`）直接抛 `ArgumentException`，不静默覆盖；收集阶段应先由 `AddressConflictChecker` 拦住重复。
 
 #### `AssetEntry`
 
 ```csharp
-public AssetEntry(string address, int bundleIndex, string assetName, int[] dependencyBundleIndices);
+public AssetEntry(string address, int bundleIndex, string assetName, string assetPath, int[] dependencyBundleIndices);
 
 public string Address { get; }
 public int BundleIndex { get; }
 public string AssetName { get; }
+public string AssetPath { get; }
 public int[] DependencyBundleIndices { get; }
 ```
 
-- `AssetName` 是包内加载名。真机清单里是资源文件名（带扩展名）；编辑器模拟清单里场景条目保留工程路径，其余资源仍是文件名。
+- `AssetName` 是包内展示名。真机清单里是资源文件名（带扩展名）；编辑器模拟清单里场景条目保留工程路径，其余资源仍是文件名。
+- `AssetPath` 是包内加载键（v4 起独立于展示名）。真机清单里是小写完整资源路径；为空时 `TryResolveLoadName` 失败，加载报「无法解析包内加载名」。
 - `DependencyBundleIndices` 是依赖包在 `Bundles` 数组里的下标。
 
 #### `BundleEntry`
@@ -1344,7 +1346,7 @@ public BundleEntry(string bundleName, string fileHash, uint fileCrc, long fileSi
 
 public string BundleName { get; }
 public string FileHash { get; }        // 内容哈希；构建侧是 MD5 小写 32 位
-public uint FileCrc { get; }           // 文件 CRC32；旧清单为 0
+public uint FileCrc { get; }           // 文件 CRC32
 public long FileSize { get; }
 public string[] AssetAddresses { get; }
 public string[] Tags { get; }
@@ -2288,7 +2290,7 @@ public DownloadSettings(
 | `AgingIntervalSeconds` | 5.0 | 普通车道老化间隔 |
 | `AgingBoostPerStep` | 100 | 每次老化提升 |
 | `AgingMaxBoost` | 900 | 老化上限 |
-| `HashProvider` | `DownloadHash.Compute` | 内容哈希口径；无 CRC 的旧清单用它校验 |
+| `HashProvider` | `DownloadHash.Compute` | 内容哈希口径；`FileCrc` 为 0 时改用它校验 |
 
 构造校验：并发为正、VIP 在 `0..TotalConcurrency`、每帧上限为正、重试非负、老化参数合法。
 
@@ -3795,7 +3797,7 @@ NextAsset.Editor.Build.BuildCommand.BuildFromSettings()
 | `-nextAssetConfig` | `Assets/.../CollectorConfig.asset` | 收集配置资产路径 |
 | `-nextAssetOutput` | 目录 | 包根目录；相对工程根或绝对路径 |
 | `-nextAssetPackage` | 包名或 `all` | 不传时用设置里的包名；`all` 构建配置里全部启用的包 |
-| `-nextAssetPipeline` | `AssetBundle` / `EditorSimulate` | 不传时用设置里的管线 |
+| `-nextAssetPipeline` | `ScriptableBundle`（默认）/ `AssetBundle` / `EditorSimulate` | 不传时用设置里的管线 |
 | `-nextAssetNameStyle` | `BundleName` / `HashName` / `BundleName_HashName` | 包体命名 |
 | `-nextAssetCopy` | `None` / `ClearAndCopyAll` / `ClearAndCopyByTags` / `OnlyCopyAll` / `OnlyCopyByTags` | 首包拷贝 |
 | `-nextAssetCopyTags` | 分号分隔 | 按标签拷贝时使用 |
@@ -4301,7 +4303,7 @@ ResourcePackage battle = NextAssetSystem.CreatePackage(
 | `HTTP 404：...` | URL 错误 | 检查 `baseUrl` 与文件名 |
 | `文件大小不符：期望 X，实际 Y` | 内容截断或服务端返回错误内容 | 检查 CDN |
 | `CRC32 不符：期望 ...，实际 ...` | 内容损坏 | 重试或换源 |
-| `内容哈希不符：期望 ...，实际 ...` | 旧清单无 CRC，哈希不符 | 检查构建端哈希口径 |
+| `内容哈希不符：期望 ...，实际 ...` | `FileCrc` 为 0 时按内容哈希校验，结果不符 | 检查构建端哈希口径 |
 | `重试次数已耗尽：...` | 超过 `MaxRetries` | 检查网络或增大重试 |
 | `写入目标位置失败：...` | 可写来源拒绝写入 | 检查沙盒权限；WebGL 不支持写入 |
 | `服务端起始偏移超出已收内容：...` | 服务端返回的 `ServedFromOffset` 不可信 | 检查后端实现 |
@@ -4333,7 +4335,7 @@ ResourcePackage battle = NextAssetSystem.CreatePackage(
 | `未知构建管线: X` | 管线名不在目录 | 用已注册管线或先注册自定义管线 |
 | `构建管线未返回结论` | 管线返回 null | 检查自定义管线实现 |
 | `命令行指定的收集配置不存在: X` | 路径不是有效资产 | 使用 `Assets/...` 资产路径 |
-| `命令行指定的构建管线未知: X` | 管线名不在目录 | 用 `AssetBundle` 或 `EditorSimulate` |
+| `命令行指定的构建管线未知: X` | 管线名不在目录 | 用 `ScriptableBundle`（默认）、`AssetBundle` 或 `EditorSimulate` |
 | `命令行指定的包体命名样式未知: X` | 枚举解析失败 | 用三个合法值 |
 | `收集配置里没有名为 X 的收集包` | 包名不匹配 | 检查 `CollectorConfig.Packages` |
 | `收集组 X 未收集到任何资源` | 路径/通配/忽略规则过滤掉了全部 | 检查 `CollectPath` 与 `IgnorePatterns` |
@@ -4594,8 +4596,7 @@ UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity
 
 | 项 | 值 |
 |---|---|
-| `PackageManifest.CurrentFormatVersion` | 2 |
-| `PackageManifest.MinSupportedFormatVersion` | 1 |
+| `PackageManifest.CurrentFormatVersion` | 4 |
 | `SimulateManifestSerializer.Magic` | `0x4E41534D` |
 | `SimulateManifestSerializer.FormatVersion` | 1 |
 | `SimulateManifestCacheFormat.Magic` | `0x4E41534D` |
