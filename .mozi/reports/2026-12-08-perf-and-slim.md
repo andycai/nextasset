@@ -354,3 +354,18 @@ Space Shooter 全量（88 资源 / 8 包体 / `Bundles/BuildBaseline`）三次�
 4. 最省心的做法是整体缓存 `Library/`，键用 `Assets/` + `Packages/` + `ProjectSettings/` 的内容哈希。
 
 `Library/PackageCache` 不必缓存（按 `Packages/manifest.json` 会重新解析）。反过来说，**在冷 CI 上不要期待 SBP 时间下降**：89 资源 / 8 包体的冷构建里，SBP 自有任务合计约 27 s，其中 14 s 是序列化、4 s 是压缩，全部随资源量与缓存状态走。
+
+#### 跨绝对路径还原：已验证（`实测`，2026-12-09）
+
+上一条留下的唯一不确定是「缓存条目里记着绝对路径，换工程路径还能不能命中」。做法：在 `.worktrees/cache-path-check`（HEAD 的 detached worktree，绝对路径与主仓完全不同）里把 `Library` 用 `cp -Rc` 克隆过去（APFS clonefile，1.7 GB 用时 3.7 s），补上未跟踪的 `Assets/NextAssetBuildSettings.asset`，再跑一次同样的构建：
+
+| 指标 | 主仓（原路径） | worktree（新路径） |
+|---|---|---|
+| 打包 | 16.18 s / 17.52 s | **16.55 s** |
+| `WriteSerializedFiles` | 0.89 s / 1.13 s | **< 100 ms（低于日志阈值，未打印）** |
+| `CalculateAssetDependencyData` | 0.51 s | 0.12 s |
+| 产物 | 20 个 payload 文件 | **逐字节一致**（仅 `.report`/`.txt` 里的时间戳与绝对路径不同） |
+
+所以 `Library/BuildCache` 可以搬到另一个绝对路径继续命中，且**不会**复用出陈旧内容（产物哈希一致才是这一条的判据，快只是副作用）。
+
+顺带一个口径：`BuildPlayerScripts` 在新路径下取 15.9 s（高位），说明它的耗时与路径变化（`Library/Bee` 的编译缓存失效）相关，不是单纯的机器负载——这也是为什么它的历史区间是 3.2–16 s。
