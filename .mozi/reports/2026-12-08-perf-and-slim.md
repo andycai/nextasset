@@ -307,3 +307,25 @@ Space Shooter 全量（88 资源 / 8 包体 / `Bundles/BuildBaseline`）三次�
 
 另一处口径混淆（`实测`）：工程里未跟踪的 `Assets/NextAssetBuildSettings.asset` 写的是 `m_PipelineName: AssetBundle`，
 不显式传 `-nextAssetPipeline` 时量到的是内置管线（12.9 s / 21.4 s），不是默认的 SBP。脚本已把管线做成显式参数。
+
+### 6.6 `BuildPlayerScripts` 能不能省掉：不能（`推断`，2026-12-09）
+
+§6.5 把结论指向「`BuildPlayerScripts` 每次都要 3.2–8.1 s」，看起来只要缓存它就能省下热构建里最大的那段。读完 SBP 源码后这条路是堵死的：
+
+- 任务本身有一个跳过开关（`Library/PackageCache/com.unity.scriptablebuildpipeline@1.21.25/Editor/Tasks/BuildPlayerScripts.cs:27-33`）：
+  `if (m_Parameters.ScriptInfo != null) { BuildCacheUtility.SetTypeDB(...); return ReturnCode.SuccessNotRun; }`。
+  也就是说它只认「调用方已经有 TypeDB」。
+- 那个 TypeDB 就是 `IBuildParameters.ScriptInfo`（`Editor/Interfaces/IBuildParameters.cs:35-37`），由本任务的
+  `PlayerBuildInterface.CompilePlayerScripts` 产出，**只存在于内存里**，没有落盘与再加载的公开路径。
+- 它有两个非跳过不可的用途：脚本类型依赖解析（`Editor/Tasks/CalculateAssetDependencyData.cs:371`、`497`、`547`、`633`）
+  与缓存条目的哈希（`Editor/Utilities/BuildCacheUtility.cs:113-115` 的 `m_TypeDB.GetHash128()`）。
+  跳过它等于让「脚本类型依赖」失效、并且让上一轮的缓存条目无法校验——热构建省下来的 14 s 序列化正是靠这个哈希在命中。
+- 连「同一进程内第二次构建复用」都没有：`AutoBuildCacheUtility` 释放时会把 TypeDB 清空（`BuildCacheUtility.cs:187`）。
+
+结论：**`BuildPlayerScripts` 是一次构建的固有校验成本**，当前收集配置只有 `DefaultPackage` 一个包，
+所以「进程内复用 TypeDB」这条（SBP 文档允许的 `ScriptInfo` 预置）在现有流程里收益为 0。
+
+剩下的构建时间杠杆因此不在管线里：
+1. 缓存命中率——冷 29.35 s / 热 4.08–6.27 s 的差距全由它决定，CI 上应当持久化 `Library/BuildCache`；
+2. 内容体积——冷构建里 `WriteSerializedFiles` 14.3 s、`ArchiveAndCompressBundles` 4.3 s 都随资源量线性走；
+3. 不再考虑改动 SBP 任务链。
