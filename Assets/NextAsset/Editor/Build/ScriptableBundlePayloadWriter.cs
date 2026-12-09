@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using NextAsset.Editor.Collector;
 using NextAsset.Manifest;
 using UnityEditor;
 using UnityEditor.Build.Pipeline;
 using UnityEditor.Build.Pipeline.Interfaces;
-using UnityEditor.Build.Pipeline.Tasks;
 using UnityEditor.Build.Pipeline.Utilities;
 using UnityEngine;
 
@@ -74,7 +74,9 @@ namespace NextAsset.Editor.Build
             }
 
             IList<IBuildTask> tasks = DefaultBuildTasks.Create(DefaultBuildTasks.Preset.AssetBundleCompatible);
-            ReturnCode returnCode = ContentPipeline.BuildAssetBundles(parameters, content, out IBundleBuildResults results, tasks);
+            var logger = new StepLoggingBuildLogger();
+            ReturnCode returnCode = ContentPipeline.BuildAssetBundles(
+                parameters, content, out IBundleBuildResults results, tasks, logger);
             if (returnCode < 0 || results == null)
             {
                 throw new InvalidOperationException("构建管线未产出包体，ReturnCode: " + returnCode);
@@ -83,6 +85,72 @@ namespace NextAsset.Editor.Build
             List<BundleArtifact> artifacts = BundleArtifactFinalizer.Finalize(
                 bundles, outputDirectory, m_FileNameStyle, m_Encryptor);
             return new BundleWriteResult(artifacts, new List<string>(results.BundleInfos.Keys));
+        }
+
+        /// <summary>
+        /// 只读诊断：SBP 每一步（任务自身也会嵌套子步骤）耗时都经 <see cref="IBuildLogger"/> 报出来，
+        /// 超过阈值的写一行日志。一次 <c>BuildAssetBundles</c> 是整条构建里最耗时的一步，切开才能判断该动哪段。
+        /// 注意不能改成「包一层 IBuildTask」：任务依赖 <c>[InjectContext]</c> 字段注入，外壳拿不到上下文会让任务空引用。
+        /// </summary>
+        private sealed class StepLoggingBuildLogger : IBuildLogger
+        {
+            private const double ThresholdMilliseconds = 100.0;
+
+            private readonly object m_Gate = new object();
+            private readonly Dictionary<int, Stack<OpenStep>> m_Open = new Dictionary<int, Stack<OpenStep>>();
+
+            private struct OpenStep
+            {
+                public string Name;
+                public long StartTicks;
+            }
+
+            /// <summary>SBP 自己的步骤明细不转发，避免一次构建刷出上千行。</summary>
+            public void AddEntry(LogLevel level, string msg)
+            {
+            }
+
+            public void BeginBuildStep(LogLevel level, string stepName, bool subStepsCanBeThreaded)
+            {
+                lock (m_Gate)
+                {
+                    Stack<OpenStep> stack;
+                    int thread = System.Threading.Thread.CurrentThread.ManagedThreadId;
+                    if (!m_Open.TryGetValue(thread, out stack))
+                    {
+                        stack = new Stack<OpenStep>();
+                        m_Open[thread] = stack;
+                    }
+
+                    stack.Push(new OpenStep { Name = stepName, StartTicks = System.Diagnostics.Stopwatch.GetTimestamp() });
+                }
+            }
+
+            public void EndBuildStep()
+            {
+                OpenStep step;
+                lock (m_Gate)
+                {
+                    Stack<OpenStep> stack;
+                    int thread = System.Threading.Thread.CurrentThread.ManagedThreadId;
+                    if (!m_Open.TryGetValue(thread, out stack) || stack.Count == 0)
+                    {
+                        return;
+                    }
+
+                    step = stack.Pop();
+                }
+
+                double milliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - step.StartTicks)
+                    * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (milliseconds < ThresholdMilliseconds)
+                {
+                    return;
+                }
+
+                Debug.Log("[NextAsset] SBP 步骤 " + step.Name + " "
+                    + milliseconds.ToString("F0", CultureInfo.InvariantCulture) + "ms");
+            }
         }
 
         /// <summary>

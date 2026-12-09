@@ -277,3 +277,33 @@ flowchart LR
    （收集预览 Trim 后当无过滤，报告窗口按空格子串匹配）→ 注释写明「这里不做 Trim，由调用方决定」，行为不变。
 
 它明说的缺口：没有跑测试（我复跑全量 EditMode，383 用例 / 377 通过 / 6 跳过 / 0 失败），且「旧快照 == 父提交」是用行号算术推断而非直接读 diff。
+
+### 6.5 切开 SBP 那一次调用（`实测`，2026-12-09）
+
+上一节只看到「打包 56 s」一个总数。SBP 自己提供 `IBuildLogger`，`BuildTasksRunner` 对每个任务开一个 step，
+因此不需要改任务链就能拿到逐段耗时——`ScriptableBundlePayloadWriter` 里加了一个只读的
+`StepLoggingBuildLogger`（超过 100 ms 的步骤打一行 `[NextAsset] SBP 步骤 <名> <ms>ms`），
+量具脚本 `scripts/run-build-baseline.sh`（`[次数] [包名] [管线]`，默认 `ScriptableBundle`）。
+
+Space Shooter 全量（88 资源 / 8 包体 / `Bundles/BuildBaseline`）三次实测：
+
+| 步骤 | 缓存冷（打包 29.35 s） | 缓存热（4.08 s） | 缓存热（6.27 s） |
+|---|---|---|---|
+| `WriteSerializedFiles`（含 `Process Entries` 14.08 s） | 14.34 s | 0.10 s | 0.18 s |
+| `BuildPlayerScripts` | **8.09 s** | **3.23 s** | **4.61 s** |
+| `ArchiveAndCompressBundles`（含 `ArchiveItems` 4.22 s） | 4.29 s | — | — |
+| 其余（`CalculateSceneDependencyData` 0.93、`CalculateAssetDependencyData` 0.51、缓存读写若干） | ~2.5 s | < 0.2 s | < 0.2 s |
+
+两个结论（`实测` + `推断`）：
+
+1. **缓存命中的部分几乎全部蒸发**：`WriteSerializedFiles` 从 14.3 s 掉到 0.1 s，说明 SBP 的内容缓存确实在工作，
+   冷热差距 29.35 s → 4.08 s 由它解释。
+2. **`BuildPlayerScripts` 不进缓存**：每次构建都要 3.2–4.6 s，冷构建里它 8.1 s。缓存一热，它就是**最大的一段**（占热构建 79%）。
+   这是下一个该动的地方：它只为拿到播放器脚本程序集，而这次构建里没有任何东西依赖它产出。
+
+量具本身踩过的坑（`实测`）：最初把 `IBuildTask` 包一层计时外壳，构建直接失败
+（`SwitchToBuildPlatform` 空引用）——SBP 的任务靠 `[InjectContext]` 字段注入上下文，外壳拿不到注入，里面的任务全空。
+`IBuildLogger` 才是官方留的口子。这条只出现一次，按 `docs/mozi/local/LESSONS.md` 的规矩不落库。
+
+另一处口径混淆（`实测`）：工程里未跟踪的 `Assets/NextAssetBuildSettings.asset` 写的是 `m_PipelineName: AssetBundle`，
+不显式传 `-nextAssetPipeline` 时量到的是内置管线（12.9 s / 21.4 s），不是默认的 SBP。脚本已把管线做成显式参数。
