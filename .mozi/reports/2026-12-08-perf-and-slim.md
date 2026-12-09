@@ -153,7 +153,8 @@
 
 **已完成（2026-12-08，提交 `ef5d2e7`）**：前三类运行时重复已收敛，每处只留一份——`AssetEngine.LoadFromBundle` 按加载种类分派（错误文案逐字保留）、`SceneRequests` 供两个引擎共用、`ProviderBase.RequirePackage/BeginBundleLoad/SettleLoaderFailure` 承载两个 provider 的公共前段、`BundleLoader.IsInUse` 取代 `BundleCache` 里三处手抄谓词、`ResourcePackage.Load<THandle>` 合并三个 `Load*Async`。Runtime 净减 32 行（+158/−126）：省下的行数不多，收益在「同一语义只有一处可改」。全量 EditMode 371 条、0 失败；基准无回归（`idle_resolved_providers_5000` 0.0042ms、`busy_pending_loaders_2000` 0.1686ms、`real_first_asset_load` 9.06ms）。
 
-**未做**：`NextAssetSystem` 的 11 参数透传（要动公开 API 的调用面，需你确认）；Editor 四窗口的表格统一（收益最大、风险也最大，建议单独立项）。
+**未做**：`NextAssetSystem` 的 11 参数透传（要动公开 API 的调用面，需你确认）。
+Editor 四窗口的表格统一已在 §6.3 落地（`ec528d4`、`52b054c`），量下来只剩三处重复，没有引入新框架。
 
 ### 3.2 要到 50% 必须裁掉的功能（每项都需要你拍板）
 
