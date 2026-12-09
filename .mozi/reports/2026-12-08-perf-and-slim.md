@@ -329,3 +329,27 @@ Space Shooter 全量（88 资源 / 8 包体 / `Bundles/BuildBaseline`）三次�
 1. 缓存命中率——冷 29.35 s / 热 4.08–6.27 s 的差距全由它决定，CI 上应当持久化 `Library/BuildCache`；
 2. 内容体积——冷构建里 `WriteSerializedFiles` 14.3 s、`ArchiveAndCompressBundles` 4.3 s 都随资源量线性走；
 3. 不再考虑改动 SBP 任务链。
+
+### 6.7 唯一真正的杠杆是缓存（`实测`，2026-12-09）
+
+§6.6 之后剩下的问题不是「哪一步慢」，而是「热构建为什么快」。用 `scripts/check-build-cache.sh` 把这条因果链量了出来：
+
+| 场景 | 打包 | 说明 |
+|---|---|---|
+| 缓存刚被删（`Library/BuildCache` 不存在） | **296.58 s** | `WriteSerializedFiles` 约 55 s、`Process Entries` 约 55 s、`ArchiveAndCompressBundles` 约 25 s |
+| 缓存填充后 | **5.25 s** | 同一台机器、同一份资源，**56.5×** |
+| 删除已充满的缓存（30 MB，填充后另一天） | 93.43 s | 说明「删除后变慢」可复现，只是次数不同 |
+| 缓存 `cp` 到 `/tmp` 再 `cp` 回来 | 17.52 s（`WriteSerializedFiles` 1.13 s、`ArchiveAndCompressBundles` 0.17 s） | 内容寻址，备份/还原有效 |
+
+也就是说：**构建快不是因为我们改了什么代码，而是因为 `Library/BuildCache` 里有上一轮的结果。** 这解释了 §6.5 里 `WriteSerializedFiles` 从 14.34 s 掉到 0.10 s——不是优化，是命中。
+
+`Library/BuildCache` 的结构（`Utilities/BuildCache.cs:92` 的 `k_CachePath`、`:234`/`:242` 的 `<guid>/<hash>` 路径）是内容寻址的：条目里是 `.info` + `CAB-*` + `.resS`，键来自资源依赖哈希与 TypeDB 哈希。唯一可能不跨机器的地方是 `.info` 里记录了输出的**绝对路径**（如 `/…/Bundles/BuildBaseline/…`）——同路径 `cp` 还原已验证有效，**换绝对路径的还原未验证**（`推断`：键是哈希，风险中等）。
+
+**CI 该缓存什么**（按收益排序，全部 `实测` 过前两项对本机构建的影响）：
+
+1. `Library/BuildCache`——SBP 内容缓存，决定 `WriteSerializedFiles`/`ArchiveAndCompressBundles` 是否命中（296.58 s ↔ 5.25 s 就是它）；
+2. `Library/Artifacts`——Unity 的资源导入缓存（本项目 125 MB），决定资源重新导入的耗时，不决定打包；
+3. `Library/Bee`、`Library/ScriptAssemblies`——`BuildPlayerScripts` 的 C# 编译产物，实测该步在 3.2–12.2 s 之间漂移，命中时取低位；
+4. 最省心的做法是整体缓存 `Library/`，键用 `Assets/` + `Packages/` + `ProjectSettings/` 的内容哈希。
+
+`Library/PackageCache` 不必缓存（按 `Packages/manifest.json` 会重新解析）。反过来说，**在冷 CI 上不要期待 SBP 时间下降**：89 资源 / 8 包体的冷构建里，SBP 自有任务合计约 27 s，其中 14 s 是序列化、4 s 是压缩，全部随资源量与缓存状态走。
