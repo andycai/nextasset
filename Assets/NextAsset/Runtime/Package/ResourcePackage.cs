@@ -643,16 +643,16 @@ namespace NextAsset.Loading
             return Cache.ReleaseMatching(bundleNames);
         }
 
-        /// <summary>
-        /// 当前清单引用的全部包体文件名：磁盘清理要对每个文件判一次是否在用，
-        /// 逐个文件扫清单是 O(文件数 × 包体数)，一次建集后是 O(文件数 + 包体数)。
-        /// </summary>
         /// <summary>当前已加载进内存的包体文件名；磁盘清理用它避免抽走正在使用的文件。</summary>
         internal HashSet<string> LoadedBundleFileNames()
         {
             return Cache.LoadedFileNames();
         }
 
+        /// <summary>
+        /// 当前清单引用的全部包体文件名：磁盘清理要对每个文件判一次是否在用，
+        /// 逐个文件扫清单是 O(文件数 × 包体数)，一次建集后是 O(文件数 + 包体数)。
+        /// </summary>
         internal HashSet<string> InUseFileNames()
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
