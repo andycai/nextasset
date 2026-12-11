@@ -14,7 +14,8 @@ namespace NextAsset.ShaderVariants.Tests
     /// </summary>
     public sealed class ShaderVariantCollectorTests
     {
-        private const string RootFolder = "Assets/NextAssetGenerated/SvcTest";
+        private const string GeneratedRoot = "Assets/NextAssetGenerated";
+        private const string RootFolder = GeneratedRoot + "/SvcTest";
         private const string MaterialFolder = RootFolder + "/Materials";
         private const string ExtraFolder = RootFolder + "/Extra";
         private const string OutputPath = RootFolder + "/collected.shadervariants";
@@ -24,11 +25,11 @@ namespace NextAsset.ShaderVariants.Tests
         [SetUp]
         public void SetUp()
         {
-            DeleteRootIfExists();
-            AssetDatabase.CreateFolder("Assets", "NextAssetGenerated");
-            AssetDatabase.CreateFolder("Assets/NextAssetGenerated", "SvcTest");
-            AssetDatabase.CreateFolder(RootFolder, "Materials");
-            AssetDatabase.CreateFolder(RootFolder, "Extra");
+            DeleteGeneratedFolders();
+            EnsureFolder(GeneratedRoot);
+            EnsureFolder(RootFolder);
+            EnsureFolder(MaterialFolder);
+            EnsureFolder(ExtraFolder);
 
             CreateMaterial(MaterialFolder + "/probe_a.mat");
             CreateMaterial(ExtraFolder + "/probe_b.mat");
@@ -48,7 +49,7 @@ namespace NextAsset.ShaderVariants.Tests
                 m_Config = null;
             }
 
-            DeleteRootIfExists();
+            DeleteGeneratedFolders();
         }
 
         [Test]
@@ -114,11 +115,31 @@ namespace NextAsset.ShaderVariants.Tests
             AssetDatabase.CreateAsset(material, path);
         }
 
-        private static void DeleteRootIfExists()
+        /// <summary>只建缺失的那一级：目录已存在时 <c>CreateFolder</c> 会造出带序号的副本。</summary>
+        private static void EnsureFolder(string path)
         {
-            if (AssetDatabase.IsValidFolder(RootFolder))
+            if (!AssetDatabase.IsValidFolder(path))
             {
-                AssetDatabase.DeleteAsset(RootFolder);
+                AssetDatabase.CreateFolder(Path.GetDirectoryName(path), Path.GetFileName(path));
+            }
+        }
+
+        /// <summary>删掉生成根与历史残留（带序号副本、孤立 meta），让回归后工作树保持干净。</summary>
+        private static void DeleteGeneratedFolders()
+        {
+            if (AssetDatabase.IsValidFolder(GeneratedRoot))
+            {
+                AssetDatabase.DeleteAsset(GeneratedRoot);
+            }
+
+            foreach (string folder in Directory.GetDirectories("Assets", "NextAssetGenerated*"))
+            {
+                AssetDatabase.DeleteAsset(folder.Replace('\\', '/'));
+            }
+
+            foreach (string meta in Directory.GetFiles("Assets", "NextAssetGenerated*.meta"))
+            {
+                AssetDatabase.DeleteAsset(meta.Replace('\\', '/'));
             }
         }
     }
