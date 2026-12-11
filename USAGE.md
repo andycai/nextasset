@@ -4398,6 +4398,28 @@ UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity
 - 编译错误会以 `error CS` 出现在日志里；逐条 grep。
 - 本机 Unity 路径按实际安装调整。
 
+### 14.3 发版
+
+版本号的真源是 `Assets/NextAsset/package.json` 的 `version`；发版时它、`Assets/NextAsset/CHANGELOG.md`
+的条目与 git tag `vX.Y.Z` 必须三者一致。一条命令判定：
+
+```bash
+python3 Tools/ci/check_version_tag.py
+# OK version 0.3.0 与 CHANGELOG、tag 一致
+```
+
+发版顺序：改 `package.json` → 在 `CHANGELOG.md` 顶部加 `## [X.Y.Z]` 一节 → 提交 → `git tag -a vX.Y.Z` →
+分别推 `main` 与 tag。常见失败与修法：
+
+| 输出 | 含义 | 修法 |
+| --- | --- | --- |
+| `HEAD 上的 tag 是 …，但 package.json 的 version 是 …` | 发版提交与 tag 不一致 | 二者对齐后再打 tag |
+| `CHANGELOG 缺少 ## [X.Y.Z] 条目` | 改了版本号没写记录 | 按版本补一节 |
+| `version … 低于已发布的 v…` | 版本号回退 | 调回不小于最新 tag 的号 |
+
+发版后的普通提交不必立即升版本号：`check_version_tag.py` 允许 `version` 与最新 tag 相等，
+只在版本号**回退**或 **HEAD 自带 tag 却与版本号不符**时报错。
+
 ### 14.3 测试覆盖
 
 | 程序集 | 覆盖 |
