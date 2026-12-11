@@ -12,6 +12,8 @@
 
 > 你自己的教训写在下面；条目只来自本项目真实发生过的错误。
 
+- [2026-12-11｜命令失败] **batchmode 跑一次就重写 URP 资产：** 每次回归后 `Assets/Settings/URP-*.asset` 都出现 `k_AssetVersion: 9 -> 11` 的大 diff，跟本次改动无关 -> 提交前 `git checkout -- Assets/Settings`；要永久消噪就单独提交一次升级后的资产 ｜ 执行者: doc
+
 - [2026-12-11｜用户偏好] **worktree 只建在 `.worktrees/`：** 建到仓库同级目录后要 `git worktree move` 返工 -> 新 worktree 一律 `git worktree add .worktrees/<name>`，该目录已在 `.gitignore` ｜ 执行者: doc
 
 - [2026-10-14｜缺陷] **跨切片契约要有机械断言：** 构建写 SHA-256、下载校验 CRC32，两切片各自自洽，只在集成时全崩 -> 共享字段与命名规则必须有一条同时引用两端实现的断言测试 ｜ 执行者: doc
