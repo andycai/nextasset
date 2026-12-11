@@ -38,6 +38,32 @@ namespace NextAsset.Editor.Collector
     }
 
     /// <summary>
+    /// 组启用规则扩展点：收集组内填规则名后，是否参与本次收集由规则决定。
+    /// 内建的 <see cref="CollectGroup.Enabled"/> 仍然是总开关；空名走旧路径。
+    /// </summary>
+    public interface IGroupActiveRule
+    {
+        /// <summary>规则名：收集组里填的就是它，必须唯一且稳定（会写进资产）。</summary>
+        string Name { get; }
+
+        /// <summary>规则可用时是否启用该组；无法判断时返回 false 并在收集结果里体现为空组。</summary>
+        bool IsActive(CollectGroup group, CollectorContext context);
+    }
+
+    /// <summary>
+    /// 资源过滤规则扩展点：在忽略模式之后逐个决定资源是否进入收集。
+    /// 典型用法是按类型过滤（只收 Scene / Prefab / Texture）；空名不启用。
+    /// </summary>
+    public interface IAssetFilterRule
+    {
+        /// <summary>规则名：收集组里填的就是它，必须唯一且稳定（会写进资产）。</summary>
+        string Name { get; }
+
+        /// <summary>返回 true 表示保留该资源。</summary>
+        bool Keep(CollectGroup group, string assetPath, CollectorContext context);
+    }
+
+    /// <summary>
     /// 规则目录：按名解析自定义规则，并列出可选项供窗口下拉。
     /// 只发现显式实现上述接口、有公共无参构造的类型；发现失败不抛异常——
     /// 一个坏程序集不能把整个收集器拖垮。
@@ -46,12 +72,20 @@ namespace NextAsset.Editor.Collector
     {
         private static Dictionary<string, Type> s_PackRules;
         private static Dictionary<string, Type> s_AddressRules;
+        private static Dictionary<string, Type> s_ActiveRules;
+        private static Dictionary<string, Type> s_FilterRules;
 
         /// <summary>可用的自定义打包规则名（不含内建枚举项）。</summary>
         public static IReadOnlyList<string> PackRuleNames => Names(ref s_PackRules, typeof(IBundlePackRule));
 
         /// <summary>可用的自定义寻址规则名（不含内建枚举项）。</summary>
         public static IReadOnlyList<string> AddressRuleNames => Names(ref s_AddressRules, typeof(IAddressRuleProvider));
+
+        /// <summary>可用的组启用规则名。</summary>
+        public static IReadOnlyList<string> ActiveRuleNames => Names(ref s_ActiveRules, typeof(IGroupActiveRule));
+
+        /// <summary>可用的资源过滤规则名。</summary>
+        public static IReadOnlyList<string> AssetFilterRuleNames => Names(ref s_FilterRules, typeof(IAssetFilterRule));
 
         /// <summary>按名取打包规则；空名或未知名返回 null（调用方回落到内建枚举）。</summary>
         public static IBundlePackRule CreatePackRule(string name)
@@ -65,11 +99,25 @@ namespace NextAsset.Editor.Collector
             return Create<IAddressRuleProvider>(name, ref s_AddressRules);
         }
 
+        /// <summary>按名取组启用规则；空名或未知名返回 null（调用方回落到 Enabled）。</summary>
+        public static IGroupActiveRule CreateActiveRule(string name)
+        {
+            return Create<IGroupActiveRule>(name, ref s_ActiveRules);
+        }
+
+        /// <summary>按名取资源过滤规则；空名或未知名返回 null（调用方不启用过滤）。</summary>
+        public static IAssetFilterRule CreateAssetFilterRule(string name)
+        {
+            return Create<IAssetFilterRule>(name, ref s_FilterRules);
+        }
+
         /// <summary>丢弃已发现结果，下次调用重新扫描；新增程序集后由窗口或测试调用。</summary>
         public static void Reset()
         {
             s_PackRules = null;
             s_AddressRules = null;
+            s_ActiveRules = null;
+            s_FilterRules = null;
         }
 
         private static T Create<T>(string name, ref Dictionary<string, Type> cache)

@@ -33,6 +33,17 @@ namespace NextAsset.Editor.Collector
         public string MappingFilePath = string.Empty;
         public string[] IgnorePatterns = Array.Empty<string>();
         public string[] Tags = Array.Empty<string>();
+
+        /// <summary>
+        /// 自定义组启用规则名（见 <see cref="IGroupActiveRule"/>）；空串表示只看 <see cref="Enabled"/>。
+        /// 与打包/寻址规则一样：新增字段默认空值，旧资产反序列化后走原路径。
+        /// </summary>
+        public string ActiveRuleName = string.Empty;
+
+        /// <summary>
+        /// 自定义资源过滤规则名（见 <see cref="IAssetFilterRule"/>）；空串表示不过滤。
+        /// </summary>
+        public string AssetFilterRuleName = string.Empty;
     }
 
     /// <summary>

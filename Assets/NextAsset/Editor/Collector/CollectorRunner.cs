@@ -82,6 +82,34 @@ namespace NextAsset.Editor.Collector
                     return Fail(result, ECollectFailure.InvalidGroup, "收集组缺少名称");
                 }
 
+                IGroupActiveRule activeRule = null;
+                if (!string.IsNullOrEmpty(group.ActiveRuleName))
+                {
+                    activeRule = CollectorRuleCatalog.CreateActiveRule(group.ActiveRuleName);
+                    if (activeRule == null)
+                    {
+                        return Fail(result, ECollectFailure.InvalidGroup,
+                            "未知的组启用规则: " + group.ActiveRuleName + "（组 " + group.Name + "）");
+                    }
+                }
+
+                IAssetFilterRule filterRule = null;
+                if (!string.IsNullOrEmpty(group.AssetFilterRuleName))
+                {
+                    filterRule = CollectorRuleCatalog.CreateAssetFilterRule(group.AssetFilterRuleName);
+                    if (filterRule == null)
+                    {
+                        return Fail(result, ECollectFailure.InvalidGroup,
+                            "未知的资源过滤规则: " + group.AssetFilterRuleName + "（组 " + group.Name + "）");
+                    }
+                }
+
+                // 组开关与规则是「都满足才收集」：Enabled 是人工总开关，规则用来表达条件启用。
+                if (activeRule != null && !activeRule.IsActive(group, context))
+                {
+                    continue;
+                }
+
                 var kept = new List<string>();
                 IReadOnlyList<string> found = source.FindAssets(group.CollectPath);
                 if (found != null)
@@ -90,6 +118,11 @@ namespace NextAsset.Editor.Collector
                     {
                         string path = PathUtility.Normalize(found[i]);
                         if (string.IsNullOrEmpty(path) || kept.Contains(path) || IsIgnored(path, group.IgnorePatterns))
+                        {
+                            continue;
+                        }
+
+                        if (filterRule != null && !filterRule.Keep(group, path, context))
                         {
                             continue;
                         }
