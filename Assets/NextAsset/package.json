@@ -1,7 +1,7 @@
 {
     "name": "com.andycai.nextasset",
     "displayName": "NextAsset",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "unity": "2022.3",
     "description": "面向 Unity 的资源管理系统，覆盖收集、打包、清单、下载、加载完整链路，支持微信 / 抖音小游戏与 WebGL 平台。",
     "keywords": [
