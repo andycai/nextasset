@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.Networking.PlayerConnection;
 
 namespace NextAsset.Diagnostics
@@ -21,14 +23,26 @@ namespace NextAsset.Diagnostics
     /// <summary>默认通道：Unity 的 PlayerConnection（编辑器侧对应 EditorConnection）。</summary>
     public sealed class PlayerConnectionDiagnosticTransport : IDiagnosticTransport
     {
+        // PlayerConnection 按委托实例注销：注销时现造的 lambda 一旦与注册时的不是同一个，注销就是空操作。
+        private readonly Dictionary<Guid, UnityAction<MessageEventArgs>> m_Registered =
+            new Dictionary<Guid, UnityAction<MessageEventArgs>>();
+
         public void Register(Guid messageId, Action<byte[]> handler)
         {
-            PlayerConnection.instance.Register(messageId, args => handler(args.data));
+            UnityAction<MessageEventArgs> forward = args => handler(args.data);
+            m_Registered[messageId] = forward;
+            PlayerConnection.instance.Register(messageId, forward);
         }
 
         public void Unregister(Guid messageId)
         {
-            PlayerConnection.instance.Unregister(messageId, args => { });
+            if (!m_Registered.TryGetValue(messageId, out UnityAction<MessageEventArgs> forward))
+            {
+                return;
+            }
+
+            m_Registered.Remove(messageId);
+            PlayerConnection.instance.Unregister(messageId, forward);
         }
 
         public void Send(Guid messageId, byte[] payload)
