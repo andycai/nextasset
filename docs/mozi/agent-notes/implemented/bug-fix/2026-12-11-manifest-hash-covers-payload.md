@@ -1,5 +1,7 @@
 # 包级清单哈希改算「载荷」而不是整份文件
 
+Status: implemented
+
 ## 决策
 
 `{package}_{version}.hash` 的内容改为**清单载荷**（`ManifestSerializer.ToBytes` 的字节，去掉尾部 CRC32）的 CRC32，运行期在解密后按同一口径比对。
