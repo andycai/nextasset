@@ -17,6 +17,45 @@ namespace NextAsset.BuildToolchain.Tests
     {
         private const string FixturePath = "Assets/NextAsset/Tests/Fixtures/DuplicateNames/a/icon.png";
 
+        private const string SettingsFolder = "Assets/Settings";
+
+        private string[] m_SettingsPaths;
+        private string[] m_SettingsContents;
+
+        /// <summary>
+        /// URP 在真实包体构建时会把着色器预过滤开关回写到画质资产（9→11 字段与 prefilter 值都会变），
+        /// 这是构建的副作用而非本仓库的改动：跑前存盘、跑完原样写回，回归后工作树才干净。
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            m_SettingsPaths = Directory.GetFiles(SettingsFolder, "URP-*.asset");
+            m_SettingsContents = new string[m_SettingsPaths.Length];
+            for (int i = 0; i < m_SettingsPaths.Length; i++)
+            {
+                m_SettingsContents[i] = File.ReadAllText(m_SettingsPaths[i]);
+            }
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            bool changed = false;
+            for (int i = 0; i < m_SettingsPaths.Length; i++)
+            {
+                if (File.ReadAllText(m_SettingsPaths[i]) != m_SettingsContents[i])
+                {
+                    File.WriteAllText(m_SettingsPaths[i], m_SettingsContents[i]);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                AssetDatabase.Refresh();
+            }
+        }
+
         private static string NewOutputDirectory()
         {
             string directory = Path.Combine(
