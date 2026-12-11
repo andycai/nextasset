@@ -114,6 +114,48 @@ namespace NextAsset.Editor.Tools.Tests
                 bundles);
         }
 
+        // 带 CRC 封装但内容已损坏的交付清单：必须判失败，不能被「未校验读取」兑成一份看似合理的清单。
+        [Test]
+        public void TryLoadManifest_CorruptedWrappedManifest_Fails()
+        {
+            Directory.CreateDirectory(m_Root);
+            PackageManifest manifest = BuildManifest("Demo", "1.0.0", Bundle("ui", "h2", 22u, 50, "Assets/ui.uxml"));
+            byte[] bytes = ManifestSerializer.ToBytes(manifest);
+            bytes[bytes.Length - 8] ^= 0xFF; // 改载荷最后一个字节，尾部 CRC 不再匹配
+            string path = Path.Combine(m_Root, PackageFileNaming.GetManifestBinaryFileName("Demo", "1.0.0"));
+            File.WriteAllBytes(path, bytes);
+
+            bool loaded = PackageComparator.TryLoadManifest(m_Root, "Demo", out PackageManifest read, out string error);
+
+            Assert.IsFalse(loaded, "损坏的封装清单不得降级读成功");
+            Assert.IsNull(read);
+            StringAssert.Contains("完整性校验", error);
+        }
+
+        // 工具写的裸清单（无 CRC 封装）：继续允许降级读取。
+        [Test]
+        public void TryLoadManifest_BareManifest_StillLoads()
+        {
+            Directory.CreateDirectory(m_Root);
+            PackageManifest manifest = BuildManifest("Demo", "1.0.0", Bundle("ui", "h2", 22u, 50, "Assets/ui.uxml"));
+            string path = Path.Combine(m_Root, PackageFileNaming.GetManifestBinaryFileName("Demo", "1.0.0"));
+            File.WriteAllBytes(path, BareBytes(manifest));
+
+            bool loaded = PackageComparator.TryLoadManifest(m_Root, "Demo", out PackageManifest read, out string error);
+
+            Assert.IsTrue(loaded, error);
+            Assert.AreEqual("1.0.0", read.PackageVersion);
+        }
+
+        /// <summary>去掉尾部 4 字节 CRC 的载荷：就是工具与测试写的裸清单布局。</summary>
+        private static byte[] BareBytes(PackageManifest manifest)
+        {
+            byte[] wrapped = ManifestSerializer.ToBytes(manifest);
+            var bare = new byte[wrapped.Length - 4];
+            Array.Copy(wrapped, bare, bare.Length);
+            return bare;
+        }
+
         private static void WritePackage(string directory, PackageManifest manifest)
         {
             Directory.CreateDirectory(directory);

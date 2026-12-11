@@ -307,9 +307,12 @@ namespace NextAsset.Editor.Tools
                 return true;
             }
 
-            // 工具与测试也会写不带 CRC 封装的裸清单；完整性校验失败后再试一次未校验读取。
+            // 工具与测试也会写不带 CRC 封装的裸清单，但只有「确实没有 CRC 封装」才能降级：
+            // 带封装却损坏的交付清单若用未校验读取，会解出一份看似合理的旧清单——
+            // 对比器拿它算下载体积，等于用错误数字做发布决策。
             string integrityError = error;
-            if (ManifestDeserializer.TryRead(
+            if (LooksLikeBareManifest(data)
+                && ManifestDeserializer.TryRead(
                     data,
                     new ManifestReadOptions { VerifyIntegrity = false },
                     out manifest,
@@ -321,6 +324,18 @@ namespace NextAsset.Editor.Tools
             error = "完整性校验: " + integrityError + "；未校验读取: " + error
                 + "（清单被加密时编辑器工具无法直接比对）";
             return false;
+        }
+
+        /// <summary>裸清单的首字段就是格式版本；带 CRC 封装时首字段是载荷，不会恰好等于当前版本。</summary>
+        private static bool LooksLikeBareManifest(byte[] data)
+        {
+            if (data == null || data.Length < 4)
+            {
+                return false;
+            }
+
+            int formatVersion = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
+            return formatVersion == PackageManifest.CurrentFormatVersion;
         }
 
         private static bool TryResolveManifestPath(
