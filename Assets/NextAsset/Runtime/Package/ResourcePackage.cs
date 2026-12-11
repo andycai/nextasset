@@ -263,6 +263,161 @@ namespace NextAsset.Loading
         }
 
         /// <summary>
+        /// 同步加载单个资源：包体与资源都在当前调用栈里创建完成，返回时句柄已处于完成态。
+        /// 只支持本地来源；URL 来源或引擎不支持同步接口时，句柄以明确错误结束，不会抛异常。
+        /// </summary>
+        public AssetHandle LoadAssetSync(string address, Type assetType, int priority = 0)
+        {
+            return LoadSync(new AssetHandle(address, priority), address, ELoadKind.Asset, assetType, priority);
+        }
+
+        public SubAssetsHandle LoadSubAssetsSync(string address, Type assetType, int priority = 0)
+        {
+            return LoadSync(new SubAssetsHandle(address, priority), address, ELoadKind.SubAssets, assetType, priority);
+        }
+
+        public AllAssetsHandle LoadAllAssetsSync(string address, int priority = 0)
+        {
+            return LoadSync(new AllAssetsHandle(address, priority), address, ELoadKind.All, null, priority);
+        }
+
+        private THandle LoadSync<THandle>(THandle handle, string address, ELoadKind kind, Type assetType, int priority)
+            where THandle : HandleBase
+        {
+            if (m_Destroyed)
+            {
+                handle.Invalidate("资源包已销毁");
+                return handle;
+            }
+
+            Attach(ShareKeyOf(address, kind, assetType) + "|sync",
+                () => new SyncAssetProvider(this, address, kind, assetType, priority), handle);
+            return handle;
+        }
+
+        /// <summary>
+        /// 同步把目标包与它的依赖包装进缓存：与 <see cref="RequestLoadWithDependencies"/> 同一套依赖边，
+        /// 但每一步都在当前栈里完成。依赖包失败时目标包不再尝试创建。
+        /// </summary>
+        internal bool TryEnsureBundleImmediately(
+            AssetEntry entry, BundleEntry bundle, BundleLoader loader, out string error)
+        {
+            error = string.Empty;
+            if (PayloadProviders.RequiresUrlFetch)
+            {
+                error = "当前平台的内置目录只能通过 URL 读取，不支持同步加载，请改用异步加载";
+                return false;
+            }
+
+            if (!(m_Engine is ISyncAssetEngine engine))
+            {
+                error = "当前引擎不支持同步加载";
+                return false;
+            }
+
+            if (entry != null && entry.DependencyBundleIndices != null && Manifest != null)
+            {
+                for (int i = 0; i < entry.DependencyBundleIndices.Count; i++)
+                {
+                    int index = entry.DependencyBundleIndices[i];
+                    if (index < 0 || index >= Manifest.Bundles.Count)
+                    {
+                        continue;
+                    }
+
+                    BundleEntry dependencyEntry = Manifest.Bundles[index];
+                    BundleLoader dependency = Cache.GetOrCreate(
+                        dependencyEntry.BundleName, dependencyEntry.GetFileName(Manifest.OutputNameStyle));
+                    dependency.AddDependent(loader);
+                    if (!TryLoadBundleImmediately(engine, dependency, out error))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return TryLoadBundleImmediately(engine, loader, out error);
+        }
+
+        /// <summary>同步取包体并创建本机包。与 LoadBundleOperation 的成功收尾保持同一组状态字段。</summary>
+        private bool TryLoadBundleImmediately(ISyncAssetEngine engine, BundleLoader loader, out string error)
+        {
+            error = string.Empty;
+            if (loader.IsLoaded)
+            {
+                return true;
+            }
+
+            if (loader.IsFailed)
+            {
+                error = string.IsNullOrEmpty(loader.Error) ? "包加载失败: " + loader.BundleName : loader.Error;
+                return false;
+            }
+
+            if (loader.InFlightLoads > 0)
+            {
+                error = "包正在异步加载，不能同步完成: " + loader.BundleName;
+                return false;
+            }
+
+            IEngineRequest request;
+            if (Cache.CanReadPayloadDirectly
+                && Cache.PayloadProvider is IDirectPathPayloadProvider direct
+                && direct.TryGetPhysicalPath(loader.FileName, out string physicalPath))
+            {
+                Cache.MarkDiskRead();
+                request = engine.CreateBundleFromPathImmediate(
+                    loader.BundleName, physicalPath, loader.RefreshPriority());
+            }
+            else
+            {
+                object fetch = Cache.PayloadProvider.BeginFetch(loader.FileName);
+                EPayloadFetchStatus status = Cache.PayloadProvider.TryTake(fetch, out byte[] raw, out string fetchError);
+                if (status != EPayloadFetchStatus.Succeeded)
+                {
+                    Cache.PayloadProvider.Abandon(fetch);
+                    error = status == EPayloadFetchStatus.Pending
+                        ? "包体来源不支持同步读取，请改用异步加载: " + loader.BundleName
+                        : fetchError;
+                    return false;
+                }
+
+                if (!Cache.TryDecryptPayload(loader.FileName, raw, out byte[] payload, out string decryptError))
+                {
+                    error = decryptError;
+                    return false;
+                }
+
+                Cache.MarkDiskRead();
+                request = engine.CreateBundleImmediate(
+                    loader.BundleName, payload, loader.RefreshPriority());
+            }
+
+            if (request == null || !request.IsDone)
+            {
+                error = "同步包创建没有立即完成: " + loader.BundleName;
+                return false;
+            }
+
+            if (!request.IsSucceeded)
+            {
+                error = string.IsNullOrEmpty(request.Error) ? "包创建失败: " + loader.BundleName : request.Error;
+                loader.IsFailed = true;
+                loader.Error = error;
+                return false;
+            }
+
+            loader.ParseCount++;
+            loader.BundleRequest = request;
+            loader.IsLoaded = true;
+            loader.IsFailed = false;
+            loader.IsUnloaded = false;
+            loader.Error = string.Empty;
+            loader.UnloadAt = double.PositiveInfinity;
+            return true;
+        }
+
+        /// <summary>
         /// 三种加载唯一的差别是句柄类型、加载种类与资源类型；共享键与提供者的构造只在这里写一次，
         /// 免得某一支被改动后与另外两支语义分叉。
         /// </summary>

@@ -83,9 +83,27 @@ namespace NextAsset.Loading
     }
 
     /// <summary>
+    /// 同步引擎窄抽象：只有支持「立即完成」的引擎才实现它。
+    /// 本地来源的异步请求要等引擎线程，同步加载必须走引擎自己的阻塞接口，
+    /// 因此把同步能力单独拆成一个可选接口，而不是往 <see cref="IAssetEngine"/> 上堆方法。
+    /// </summary>
+    public interface ISyncAssetEngine
+    {
+        IEngineRequest CreateBundleImmediate(string bundleName, byte[] data, int priority);
+
+        IEngineRequest CreateBundleFromPathImmediate(string bundleName, string physicalPath, int priority);
+
+        IEngineRequest LoadAssetImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
+
+        IEngineRequest LoadSubAssetsImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
+
+        IEngineRequest LoadAllImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority);
+    }
+
+    /// <summary>
     /// 真机引擎实现：包创建请求、资源加载请求与场景加载请求的 priority 一律赋值为调用方传入值。
     /// </summary>
-    public class UnityAssetEngine : IAssetEngine
+    public class UnityAssetEngine : IAssetEngine, ISyncAssetEngine
     {
         public virtual bool TryResolveLoadName(string address, string assetPath, out string loadName)
         {
@@ -203,6 +221,89 @@ namespace NextAsset.Loading
             {
                 bundle.Unload(false);
             }
+        }
+
+        /// <summary>同步创建包体：阻塞当前线程直到包体映射完成，只用于本地来源。</summary>
+        public IEngineRequest CreateBundleImmediate(string bundleName, byte[] data, int priority)
+        {
+            if (data == null || data.Length == 0)
+            {
+                return new ImmediateRequest(priority, "包体字节为空: " + bundleName);
+            }
+
+            AssetBundle bundle = AssetBundle.LoadFromMemory(data);
+            var request = new ImmediateRequest(
+                priority, bundle == null ? "包创建失败: " + bundleName : null);
+            request.SetBundle(bundle);
+            return request;
+        }
+
+        public IEngineRequest CreateBundleFromPathImmediate(string bundleName, string physicalPath, int priority)
+        {
+            if (string.IsNullOrEmpty(physicalPath))
+            {
+                return new ImmediateRequest(priority, "包体路径为空: " + bundleName);
+            }
+
+            AssetBundle bundle = AssetBundle.LoadFromFile(physicalPath);
+            var request = new ImmediateRequest(
+                priority, bundle == null ? "包创建失败: " + bundleName : null);
+            request.SetBundle(bundle);
+            return request;
+        }
+
+        public IEngineRequest LoadAssetImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            AssetBundle bundle = bundleRequest?.Bundle;
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: " + loadName);
+            }
+
+            UnityEngine.Object asset = assetType == null
+                ? bundle.LoadAsset(loadName)
+                : bundle.LoadAsset(loadName, assetType);
+            var request = new ImmediateRequest(
+                priority, asset == null ? "包内资源不存在: " + loadName : null);
+            request.SetResult(asset);
+            return request;
+        }
+
+        public IEngineRequest LoadSubAssetsImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            AssetBundle bundle = bundleRequest?.Bundle;
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: " + loadName);
+            }
+
+            UnityEngine.Object[] assets = assetType == null
+                ? bundle.LoadAssetWithSubAssets(loadName)
+                : bundle.LoadAssetWithSubAssets(loadName, assetType);
+            var request = new ImmediateRequest(
+                priority, assets == null || assets.Length == 0 ? "包内子资源不存在: " + loadName : null);
+            request.SetResults(assets);
+            return request;
+        }
+
+        public IEngineRequest LoadAllImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            AssetBundle bundle = bundleRequest?.Bundle;
+            if (bundle == null)
+            {
+                return new ImmediateRequest(priority, "包未就绪: " + loadName);
+            }
+
+            UnityEngine.Object[] assets = assetType == null
+                ? bundle.LoadAllAssets()
+                : bundle.LoadAllAssets(assetType);
+            var request = new ImmediateRequest(
+                priority, assets == null || assets.Length == 0 ? "包内没有资源: " + loadName : null);
+            request.SetResults(assets);
+            return request;
         }
     }
 
@@ -368,6 +469,7 @@ namespace NextAsset.Loading
     {
         private readonly string m_Error;
         private int m_Priority;
+        private AssetBundle m_Bundle;
         private UnityEngine.Object m_Result;
         private UnityEngine.Object[] m_AllResults = Array.Empty<UnityEngine.Object>();
 
@@ -391,7 +493,7 @@ namespace NextAsset.Loading
 
         public float Progress => IsSucceeded ? 1f : 0f;
 
-        public AssetBundle Bundle => null;
+        public AssetBundle Bundle => m_Bundle;
 
         public UnityEngine.Object Result => m_Result;
 
@@ -411,6 +513,11 @@ namespace NextAsset.Loading
             m_Result = result;
         }
 
+        public void SetBundle(AssetBundle bundle)
+        {
+            m_Bundle = bundle;
+        }
+
         public void SetResults(UnityEngine.Object[] results)
         {
             m_AllResults = results ?? Array.Empty<UnityEngine.Object>();
@@ -422,7 +529,7 @@ namespace NextAsset.Loading
     /// 编辑器模拟引擎：按工程资源直读，不读取也不产生任何包体文件。
     /// 寻址键按默认寻址规则（去扩展名小写相对路径）解析为工程路径；场景仍走本机场景加载。
     /// </summary>
-    public sealed class EditorAssetEngine : IAssetEngine
+    public sealed class EditorAssetEngine : IAssetEngine, ISyncAssetEngine
     {
         private static System.Collections.Generic.Dictionary<string, string> s_PathByKey;
         private System.Collections.Generic.IReadOnlyDictionary<string, string> m_AddressPathMap;
@@ -555,6 +662,34 @@ namespace NextAsset.Loading
         /// <summary>编辑器模拟不产生包体，故无可释放的本机包。</summary>
         public void UnloadBundle(IEngineRequest bundleRequest)
         {
+        }
+
+        public IEngineRequest CreateBundleImmediate(string bundleName, byte[] data, int priority)
+        {
+            return new ImmediateRequest(priority, null);
+        }
+
+        public IEngineRequest CreateBundleFromPathImmediate(string bundleName, string physicalPath, int priority)
+        {
+            return new ImmediateRequest(priority, null);
+        }
+
+        public IEngineRequest LoadAssetImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            return LoadAsset(bundleRequest, loadName, assetType, priority);
+        }
+
+        public IEngineRequest LoadSubAssetsImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            return LoadSubAssets(bundleRequest, loadName, assetType, priority);
+        }
+
+        public IEngineRequest LoadAllImmediate(
+            IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            return LoadAll(bundleRequest, loadName, assetType, priority);
         }
 
         private static void EnsurePathMap()

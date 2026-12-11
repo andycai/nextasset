@@ -133,7 +133,7 @@ namespace NextAsset.Loading.Tests
     }
 
     /// <summary>可控引擎：记录每次请求的优先级与包创建次数，可选择让请求停留在未完成状态。</summary>
-    public sealed class FakeEngine : IAssetEngine
+    public sealed class FakeEngine : IAssetEngine, ISyncAssetEngine
     {
         public readonly List<int> BundlePriorities = new List<int>();
         public readonly List<int> AssetPriorities = new List<int>();
@@ -325,6 +325,67 @@ namespace NextAsset.Loading.Tests
         public void UnloadScene(Scene scene)
         {
             UnloadSceneCount++;
+        }
+
+        /// <summary>同步建包调用实参（"路径|包名"或"bytes|包名"）。</summary>
+        public readonly List<string> SyncBundleSources = new List<string>();
+
+        /// <summary>同步资源加载调用次数，按接口区分。</summary>
+        public int SyncAssetCount { get; private set; }
+        public int SyncSubAssetsCount { get; private set; }
+        public int SyncAllCount { get; private set; }
+
+        public IEngineRequest CreateBundleImmediate(string bundleName, byte[] data, int priority)
+        {
+            SyncBundleSources.Add("bytes|" + bundleName);
+            BundlePriorities.Add(priority);
+            return new FakeRequest { Priority = priority };
+        }
+
+        public IEngineRequest CreateBundleFromPathImmediate(string bundleName, string physicalPath, int priority)
+        {
+            SyncBundleSources.Add(physicalPath + "|" + bundleName);
+            BundlePriorities.Add(priority);
+            return new FakeRequest { Priority = priority };
+        }
+
+        public IEngineRequest LoadAssetImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            SyncAssetCount++;
+            if (bundleRequest == null || !bundleRequest.IsDone || !bundleRequest.IsSucceeded)
+            {
+                return FakeRequest.Fail();
+            }
+
+            return FailAsset
+                ? FakeRequest.Fail()
+                : new FakeRequest { Priority = priority, Result = MainResult };
+        }
+
+        public IEngineRequest LoadSubAssetsImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            SyncSubAssetsCount++;
+            if (bundleRequest == null || !bundleRequest.IsDone || !bundleRequest.IsSucceeded)
+            {
+                return FakeRequest.Fail();
+            }
+
+            return FailAsset
+                ? FakeRequest.Fail()
+                : new FakeRequest { Priority = priority, AllResults = SubResults };
+        }
+
+        public IEngineRequest LoadAllImmediate(IEngineRequest bundleRequest, string loadName, Type assetType, int priority)
+        {
+            SyncAllCount++;
+            if (bundleRequest == null || !bundleRequest.IsDone || !bundleRequest.IsSucceeded)
+            {
+                return FakeRequest.Fail();
+            }
+
+            return FailAsset
+                ? FakeRequest.Fail()
+                : new FakeRequest { Priority = priority, AllResults = SubResults, Result = MainResult };
         }
     }
 
