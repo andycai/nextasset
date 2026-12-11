@@ -3041,6 +3041,7 @@ logger.Error("失败原因");
 | `NextAsset/Collector Window` | 收集配置窗口 |
 | `NextAsset/Builder Window` | 构建窗口 |
 | `NextAsset/Reporter Window` | 构建报告窗口 |
+| `NextAsset/补丁包对比` | 补丁包对比窗口：选新旧两份交付目录，列出新增/变更/移除的包体与热更下载量 |
 
 创建资产：
 
@@ -3415,7 +3416,7 @@ Library/NextAsset/SimulateManifest/<包名>.nasim
 └── <版本>/
     ├── <包名>_<版本>.bytes              清单二进制（尾部 CRC32）
     ├── <包名>_<版本>.json               可读清单
-    ├── <包名>_<版本>.hash               清单二进制（落盘后）的 CRC32
+    ├── <包名>_<版本>.hash               清单载荷（不含尾部 CRC32）的 CRC32
     ├── <包名>.version                   当前版本号
     ├── <包名>_<版本>.simulate.bytes     编辑器模拟清单
     ├── <包名>_<版本>.redundancy.txt     冗余报告
@@ -3805,6 +3806,7 @@ NextAsset.Editor.Build.BuildCommand.BuildFromSettings()
 | `-nextAssetCopy` | `None` / `ClearAndCopyAll` / `ClearAndCopyByTags` / `OnlyCopyAll` / `OnlyCopyByTags` | 首包拷贝 |
 | `-nextAssetCopyTags` | 分号分隔 | 按标签拷贝时使用 |
 | `-nextAssetNoCopy` | 无值 | 等价于 `-nextAssetCopy None` |
+| `-nextAssetCompare` | 旧版本交付目录 | 只对比不构建：输出新增/变更/移除的包体与热更下载量，供发版前估算 |
 
 示例：
 
@@ -4653,7 +4655,7 @@ UNITY=/Applications/Unity/Unity.app/Contents/MacOS/Unity
 |---|---|
 | `<包名>_<版本>.bytes` | 清单二进制，尾部 CRC32 |
 | `<包名>_<版本>.json` | 可读清单 |
-| `<包名>_<版本>.hash` | 落盘清单二进制的 CRC32 |
+| `<包名>_<版本>.hash` | 清单载荷（不含尾部 CRC32）的 CRC32 |
 | `<包名>.version` | 当前版本号 |
 | `<包名>_<版本>.simulate.bytes` | 编辑器模拟清单 |
 | `<包名>_<版本>.redundancy.txt` | 冗余报告 |
