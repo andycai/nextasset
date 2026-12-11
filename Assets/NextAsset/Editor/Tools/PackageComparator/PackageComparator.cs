@@ -302,40 +302,16 @@ namespace NextAsset.Editor.Tools
             }
 
             byte[] data = File.ReadAllBytes(path);
-            if (ManifestDeserializer.TryRead(data, ManifestReadOptions.Default, out manifest, out error))
+            if (!ManifestDeserializer.TryRead(data, ManifestReadOptions.Default, out manifest, out error))
             {
-                return true;
-            }
-
-            // 工具与测试也会写不带 CRC 封装的裸清单，但只有「确实没有 CRC 封装」才能降级：
-            // 带封装却损坏的交付清单若用未校验读取，会解出一份看似合理的旧清单——
-            // 对比器拿它算下载体积，等于用错误数字做发布决策。
-            string integrityError = error;
-            if (LooksLikeBareManifest(data)
-                && ManifestDeserializer.TryRead(
-                    data,
-                    new ManifestReadOptions { VerifyIntegrity = false },
-                    out manifest,
-                    out error))
-            {
-                return true;
-            }
-
-            error = "完整性校验: " + integrityError + "；未校验读取: " + error
-                + "（清单被加密时编辑器工具无法直接比对）";
-            return false;
-        }
-
-        /// <summary>裸清单的首字段就是格式版本；带 CRC 封装时首字段是载荷，不会恰好等于当前版本。</summary>
-        private static bool LooksLikeBareManifest(byte[] data)
-        {
-            if (data == null || data.Length < 4)
-            {
+                // 不再降级「未校验读取」：带封装却损坏的清单若被未校验读取，可能解出一份看似合理的旧清单，
+                // 对比器拿它算下载体积，等于用错误数字做发布决策。清单只有一种布局（载荷 + 尾部 CRC32），
+                // 坏掉就是坏掉，如实报错，由人去看构建产物。
+                error = "完整性校验: " + error + "（清单被加密时编辑器工具无法直接比对）";
                 return false;
             }
 
-            int formatVersion = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
-            return formatVersion == PackageManifest.CurrentFormatVersion;
+            return true;
         }
 
         private static bool TryResolveManifestPath(
