@@ -119,7 +119,7 @@ Assets/StreamingAssets/NextAsset/core/
 ├── core.version                     # 内容是一行版本号，例如 1.0.0
 ├── core_1.0.0.bytes                 # 清单二进制
 ├── core_1.0.0.json                  # 可读清单（运行期不读）
-├── core_1.0.0.hash                  # 清单二进制的 CRC32
+├── core_1.0.0.hash                  # 清单载荷的 CRC32（不含尾部 CRC32）
 └── <包体文件>                        # 文件名由命名样式决定
 ```
 
@@ -3769,7 +3769,9 @@ public sealed class XorManifestEncryptor : IManifestEncryptor
 
 构建侧在 `BuildSettings.BundleEncryptorName` / `ManifestEncryptorName` 里选 `Xor`，运行期挂载对应的 `IBundleDecryptor` / `IManifestDecryptor`（见 6.6 与 8.7）。
 
-清单哈希口径：`WriteRuntimeArtifacts` 先序列化（含 CRC），再加密，最后用加密后的字节算 `.hash`。远端校验要按落盘字节算。
+清单哈希口径：`WriteRuntimeArtifacts` 先序列化（含尾部 CRC32），**在加密前**用明文载荷算 `.hash`（`ManifestHash.TryCompute`），运行期解密后按同口径比对。
+
+不能用整份清单文件的 CRC32：`CRC32(payload ‖ crc32_le(payload))` 恒等于 `0x2144DF1C`，任何封装完好的清单都得到同一个值，那样的比对永远通过。自己写服务端工具时也要按「去掉尾部 4 字节后的载荷」算。
 
 构建期哈希工具 `FileHashUtility`：
 

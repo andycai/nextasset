@@ -256,8 +256,16 @@ namespace NextAsset.BuildToolchain.Tests
 
             Assert.IsTrue(File.Exists(Path.Combine(
                 outputDirectory, PackageFileNaming.GetManifestJsonFileName("com.nextasset.test", "2.3.4"))));
-            Assert.IsTrue(File.Exists(Path.Combine(
-                outputDirectory, PackageFileNaming.GetPackageHashFileName("com.nextasset.test", "2.3.4"))));
+            string hashPath = Path.Combine(
+                outputDirectory, PackageFileNaming.GetPackageHashFileName("com.nextasset.test", "2.3.4"));
+            Assert.IsTrue(File.Exists(hashPath));
+
+            // 包哈希必须覆盖清单载荷：整份文件的 CRC32 是常数 0x2144DF1C，那样任何清单都能通过校验。
+            Assert.IsTrue(
+                NextAsset.Manifest.ManifestHash.TryCompute(manifestBytes, out string expectedHash, out string hashError),
+                hashError);
+            Assert.AreEqual(expectedHash, File.ReadAllText(hashPath).Trim());
+            Assert.AreNotEqual("2144df1c", expectedHash, "整份文件的 CRC32 是常数，不能当内容哈希");
             Assert.IsFalse(File.Exists(Path.Combine(
                 outputDirectory, PackageFileNaming.GetManifestBinaryFileName("com.nextasset.test", "2.3.4") + ".hash")));
 
