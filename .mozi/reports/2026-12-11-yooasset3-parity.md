@@ -97,3 +97,36 @@ git status --short
 - `-executeMethod ... -quit` 在本机稳定卡在 `[Package Manager] UpmClient::Connect -- Could not connect to IPC stream ... after 30.0 seconds`，冒烟因此走 `-runTests` 通道；CI 若要直连 `-executeMethod` 需另查 UPM 端口占用（`推断`）。
 - 真机画面颜色/材质正确性只做到 API 级（`Shader.Find` + `isSupported` + 变体集合非空），肉眼核对仍需人工（`推断`）。
 - 冒烟目前只覆盖 macOS，且按 `.app/Contents/MacOS` 解析可执行文件（`实测`）。
+
+## 验收轮修复（审查 C 的 F1–F12 处置）
+
+独立验收 `B` 与冷眼审查 `C` 各跑一轮后，按发现处置；C 的完整清单见本轮对话，这里只记落地与结论。
+
+### 修掉的
+
+| 编号 | 处置 | 提交 |
+| --- | --- | --- |
+| F1 内容级失败不回退 | 版本空响应 / 清单哈希不符 / 清单解析失败 / 包哈希非十六进制全部改走换地址重试 | `1595f67` |
+| — 清单哈希恒等式 | **新发现**：`CRC32(payload‖crc32(payload)) ≡ 0x2144DF1C`，原比对对任何清单都通过；改为对载荷取 CRC32，构建与运行期同口径，并加回归用例 | `1595f67` |
+| F2 注销匹配不到 | `PlayerConnection` 注册拿到的 `UnityAction` 存进字典，注销复用同一实例 | `6d89931` |
+| F5 损坏清单当裸清单 | 仅当首字段等于当前格式版本才允许降级未校验读取；补两条用例 | `889c699` |
+| F8 注释被抢走 | 说明归位到 `InUseFileNames()` | `2661180` |
+
+### 记录未改的
+
+- **F3** 清缓存的筛选删除与并发下载无互斥（Windows 删除失败 / Linux 读到写入中的文件）：跨平台行为差异大，改动需要设计层决策。
+- **F4** 按标签清缓存读 bundle 级标签、资源级标签在 `CollectResult.TagsByPath`，用户可能清到 0 个文件：需产品先定义“按标签清缓存”的语义。
+- **F6** 续传与换地址叠加：主备字节不一致时必然 CRC 失败，失败后走全量重下（正确的兜底），只损失带宽。
+- **F7** `UnityAssetEngine` 同步实现零断言：真机 IO 行为需要设备侧取证，替身测试无法覆盖。
+- **F9** 冒烟产物放在 `Resources/`（`Resources.Load` 需要）+ gitignore：会进产品包，需产品决定是否接受。
+- **F10/F11** `RemoteService(null, …)` 编译歧义、提交编号与报告编号不对应：低风险，未动。
+- **F12** 文档删了两条教训：分支从未改过 `LESSONS.md`，rebase 后自然消失。
+
+### 第二轮证据（实测）
+
+```bash
+Unity -batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode -testResults /tmp/full2.xml
+# total 436 passed 429 failed 0 skipped 7；grep -c "error CS" = 0
+```
+
+修复过程中自身踩到的两个坑，已固化进用例而不是只写在文档里：`Drive` 用真实时钟，退避没走完就到不了终态（用例改传 `backoffSeconds: new[]{0.0}`）；哈希用例原先用整份文件 CRC 当期望值，正是恒等式让它“通过”。
