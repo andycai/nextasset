@@ -37,13 +37,17 @@ namespace NextAsset.Loading
             Func<double> timeProvider = null,
             IBundleDecryptor bundleDecryptor = null,
             IBundlePayloadProvider payloadProvider = null,
-            string remoteBaseUrl = null)
+            string remoteBaseUrl = null,
+            string[] remoteBaseUrls = null)
         {
             PackageName = packageName ?? string.Empty;
             Mode = mode;
             // 远端地址在初始化那一刻固定下来：包不解析版本链，但下载与清单请求都要从它派生地址，
             // 而调用方不该被要求把它再存一份——那是使用方最容易漏、且漏了要到第一次下载才暴露的东西。
-            RemoteService = string.IsNullOrEmpty(remoteBaseUrl) ? null : new RemoteService(remoteBaseUrl, PackageName);
+            // 给出一组有序地址时按顺序回退，单个地址与一组单元素地址行为一致。
+            RemoteService = remoteBaseUrls != null && remoteBaseUrls.Length > 0
+                ? new RemoteService(remoteBaseUrls, PackageName)
+                : string.IsNullOrEmpty(remoteBaseUrl) ? null : new RemoteService(remoteBaseUrl, PackageName);
             Manifest = manifest;
             m_Settings = settings ?? LoadingSettings.Default;
             m_Engine = engine ?? CreateDefaultEngine(mode);
@@ -69,8 +73,11 @@ namespace NextAsset.Loading
         /// <summary>远端服务；只有初始化时给出远端地址的包上非空，其余（离线、编辑器模拟）为 null。</summary>
         public RemoteService RemoteService { get; }
 
-        /// <summary>远端基础地址；未提供时为空字符串。下载器由它派生包体地址。</summary>
+        /// <summary>远端基础地址（首个地址）；未提供时为空字符串。下载器由它派生包体地址。</summary>
         public string RemoteBaseUrl => RemoteService == null ? string.Empty : RemoteService.BaseUrl;
+
+        /// <summary>全部有序远端地址；未提供时为空数组。重试按顺序回退到下一个地址。</summary>
+        public IReadOnlyList<string> RemoteBaseUrls => RemoteService == null ? Array.Empty<string>() : RemoteService.BaseUrls;
 
         public BundleCache Cache { get; }
 

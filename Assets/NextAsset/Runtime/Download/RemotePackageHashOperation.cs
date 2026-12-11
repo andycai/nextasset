@@ -41,7 +41,7 @@ namespace NextAsset.Download
 
         protected override string BuildUrl()
         {
-            return m_Service.GetPackageHashUrl(m_Version);
+            return m_Service.GetPackageHashUrl(m_Version, Attempt);
         }
 
         protected override void OnCompleted(byte[] data)

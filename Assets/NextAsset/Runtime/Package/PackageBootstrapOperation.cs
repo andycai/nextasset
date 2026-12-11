@@ -16,8 +16,14 @@ namespace NextAsset.Loading
     /// </summary>
     public sealed class BootstrapOptions
     {
-        /// <summary>远端基础地址：联机模式必填，其余模式忽略。</summary>
+        /// <summary>远端基础地址：联机模式必填（或给 <see cref="RemoteBaseUrls"/>），其余模式忽略。</summary>
         public string RemoteBaseUrl { get; set; }
+
+        /// <summary>
+        /// 一组有序远端地址（主地址在前）：重试时按尝试次数轮转，主地址不可用时自动换下一个。
+        /// 非空时优先于 <see cref="RemoteBaseUrl"/>。
+        /// </summary>
+        public string[] RemoteBaseUrls { get; set; }
 
         /// <summary>
         /// 编辑器模拟清单字节：编辑器模拟模式必填。运行期无法自己产出模拟清单
@@ -207,16 +213,44 @@ namespace NextAsset.Loading
             StartInitialize(bytes);
         }
 
+        /// <summary>
+        /// 取联机模式要用的有序地址：给了列表就用列表（剔除空项），否则退化为单地址。
+        /// 两个都没给时返回 null，由调用方给出可操作的失败原因。
+        /// </summary>
+        private string[] ResolveRemoteBaseUrls()
+        {
+            string[] urls = m_Options.RemoteBaseUrls;
+            if (urls != null && urls.Length > 0)
+            {
+                var valid = new System.Collections.Generic.List<string>(urls.Length);
+                for (int i = 0; i < urls.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(urls[i]))
+                    {
+                        valid.Add(urls[i]);
+                    }
+                }
+
+                if (valid.Count > 0)
+                {
+                    return valid.ToArray();
+                }
+            }
+
+            return string.IsNullOrEmpty(m_Options.RemoteBaseUrl) ? null : new[] { m_Options.RemoteBaseUrl };
+        }
+
         private void StartOnline()
         {
-            if (string.IsNullOrEmpty(m_Options.RemoteBaseUrl))
+            string[] remoteBaseUrls = ResolveRemoteBaseUrls();
+            if (remoteBaseUrls == null)
             {
                 // 缺地址时不能退化成本地加载：那样清单永远停在首包版本，而现象是「热更没生效」。
-                SetFailed("联机模式必须提供 BootstrapOptions.RemoteBaseUrl（远端资源根地址）。");
+                SetFailed("联机模式必须提供 BootstrapOptions.RemoteBaseUrl 或 RemoteBaseUrls（远端资源根地址）。");
                 return;
             }
 
-            m_Service = new RemoteService(m_Options.RemoteBaseUrl, m_PackageName);
+            m_Service = new RemoteService(remoteBaseUrls, m_PackageName);
             m_FileAccess = FileAccessFactory.Create(EFileAccessMode.Online, m_PackageName, m_Bridge);
 
             if (!string.IsNullOrEmpty(m_Options.PinnedVersion))
@@ -365,7 +399,8 @@ namespace NextAsset.Loading
                 m_Options.LoadingSettings,
                 m_Options.BundleDecryptor,
                 payloadProvider: null,
-                remoteBaseUrl: m_Mode == EPackageMode.Online ? m_Options.RemoteBaseUrl : null));
+                remoteBaseUrl: m_Mode == EPackageMode.Online ? m_Options.RemoteBaseUrl : null,
+                remoteBaseUrls: m_Mode == EPackageMode.Online ? ResolveRemoteBaseUrls() : null));
         }
 
         /// <summary>

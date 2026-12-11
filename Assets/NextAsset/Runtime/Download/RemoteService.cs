@@ -1,63 +1,121 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using NextAsset.AsyncOperation;
 using NextAsset.Manifest;
 
 namespace NextAsset.Download
 {
-    /// <summary>远端地址拼接：按基础地址与包名派生版本、清单与包体三类地址。</summary>
+    /// <summary>
+    /// 远端地址拼接：按基础地址与包名派生版本、清单与包体三类地址。
+    /// 可以给出一组有序地址（主地址在前），请求按尝试次数轮转：第 0 次用主地址，第 1 次用第二地址，以此类推。
+    /// </summary>
     public sealed class RemoteService
     {
+        private readonly string[] m_BaseUrls;
+
         public RemoteService(string baseUrl, string packageName)
+            : this(baseUrl == null ? null : new[] { baseUrl }, packageName)
         {
-            BaseUrl = string.IsNullOrEmpty(baseUrl)
-                ? throw new ArgumentException("基础地址不得为空", nameof(baseUrl))
-                : baseUrl.TrimEnd('/');
+        }
+
+        public RemoteService(string[] baseUrls, string packageName)
+        {
+            if (baseUrls == null || baseUrls.Length == 0)
+            {
+                throw new ArgumentException("基础地址不得为空", nameof(baseUrls));
+            }
+
+            var urls = new string[baseUrls.Length];
+            for (int i = 0; i < baseUrls.Length; i++)
+            {
+                if (string.IsNullOrEmpty(baseUrls[i]))
+                {
+                    throw new ArgumentException("基础地址不得为空", nameof(baseUrls));
+                }
+
+                urls[i] = baseUrls[i].TrimEnd('/');
+            }
+
+            m_BaseUrls = urls;
             PackageName = string.IsNullOrEmpty(packageName)
                 ? throw new ArgumentException("包名不得为空", nameof(packageName))
                 : packageName;
         }
 
-        public string BaseUrl { get; }
+        /// <summary>主地址（首个地址）。</summary>
+        public string BaseUrl => m_BaseUrls[0];
+
+        /// <summary>全部有序地址，主地址在下标 0。</summary>
+        public IReadOnlyList<string> BaseUrls => m_BaseUrls;
 
         public string PackageName { get; }
 
-        /// <summary>版本记录地址：`{Base}/{包名}.version`，与构建产物的版本记录同名。</summary>
-        public string GetVersionUrl()
+        /// <summary>按尝试次数取地址：超出地址数时从主地址重新开始轮转。</summary>
+        public string GetBaseUrl(int attempt)
         {
-            return BaseUrl + "/" + PackageFileNaming.GetPackageVersionFileName(PackageName);
+            if (m_BaseUrls.Length == 1)
+            {
+                return m_BaseUrls[0];
+            }
+
+            int index = attempt < 0 ? 0 : attempt % m_BaseUrls.Length;
+            return m_BaseUrls[index];
+        }
+
+        /// <summary>版本记录地址：`{Base}/{包名}.version`，与构建产物的版本记录同名。</summary>
+        public string GetVersionUrl(int attempt = 0)
+        {
+            return GetBaseUrl(attempt) + "/" + PackageFileNaming.GetPackageVersionFileName(PackageName);
         }
 
         /// <summary>清单地址：`{Base}/{包名}_{版本}.bytes`，与构建产物的清单二进制同名。</summary>
-        public string GetManifestUrl(string version)
+        public string GetManifestUrl(string version, int attempt = 0)
         {
             if (string.IsNullOrEmpty(version))
             {
                 throw new ArgumentException("版本号不得为空", nameof(version));
             }
 
-            return BaseUrl + "/" + PackageFileNaming.GetManifestBinaryFileName(PackageName, version);
+            return GetBaseUrl(attempt) + "/" + PackageFileNaming.GetManifestBinaryFileName(PackageName, version);
         }
 
         /// <summary>包哈希地址：`{Base}/{包名}_{版本}.hash`，内容是清单二进制的 CRC32。</summary>
-        public string GetPackageHashUrl(string version)
+        public string GetPackageHashUrl(string version, int attempt = 0)
         {
             if (string.IsNullOrEmpty(version))
             {
                 throw new ArgumentException("版本号不得为空", nameof(version));
             }
 
-            return BaseUrl + "/" + PackageFileNaming.GetPackageHashFileName(PackageName, version);
+            return GetBaseUrl(attempt) + "/" + PackageFileNaming.GetPackageHashFileName(PackageName, version);
         }
 
-        public string GetBundleUrl(string bundleName)
+        public string GetBundleUrl(string bundleName, int attempt = 0)
         {
             if (string.IsNullOrEmpty(bundleName))
             {
                 throw new ArgumentException("包名不得为空", nameof(bundleName));
             }
 
-            return BaseUrl + "/" + bundleName;
+            return GetBaseUrl(attempt) + "/" + bundleName;
+        }
+
+        /// <summary>同一包体的全部候选地址（主地址在前），供下载任务在重试时轮转。</summary>
+        public string[] GetBundleUrls(string bundleName)
+        {
+            if (string.IsNullOrEmpty(bundleName))
+            {
+                throw new ArgumentException("包名不得为空", nameof(bundleName));
+            }
+
+            var urls = new string[m_BaseUrls.Length];
+            for (int i = 0; i < m_BaseUrls.Length; i++)
+            {
+                urls[i] = m_BaseUrls[i] + "/" + bundleName;
+            }
+
+            return urls;
         }
     }
 
@@ -114,7 +172,7 @@ namespace NextAsset.Download
             Start();
         }
 
-        /// <summary>请求地址，在发起时求值。</summary>
+        /// <summary>请求地址，在发起时求值；实现方按 <see cref="Attempt"/> 选择地址以支持多地址回退。</summary>
         protected abstract string BuildUrl();
 
         /// <summary>请求成功完成后消费响应体；由子类决定进度与成功或失败。</summary>
@@ -280,7 +338,7 @@ namespace NextAsset.Download
 
         protected override string BuildUrl()
         {
-            return m_Service.GetVersionUrl();
+            return m_Service.GetVersionUrl(Attempt);
         }
 
         protected override void OnCompleted(byte[] data)

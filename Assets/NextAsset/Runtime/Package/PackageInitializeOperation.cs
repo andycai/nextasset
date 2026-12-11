@@ -19,6 +19,7 @@ namespace NextAsset.Loading
         private readonly IBundlePayloadProvider m_PayloadProvider;
         private readonly LoadingSettings m_Settings;
         private readonly string m_RemoteBaseUrl;
+        private readonly string[] m_RemoteBaseUrls;
 
         /// <param name="decryptor">清单解密器：只作用于清单字节。</param>
         /// <param name="bundleDecryptor">
@@ -38,7 +39,8 @@ namespace NextAsset.Loading
             LoadingSettings settings = null,
             IBundleDecryptor bundleDecryptor = null,
             IBundlePayloadProvider payloadProvider = null,
-            string remoteBaseUrl = null)
+            string remoteBaseUrl = null,
+            string[] remoteBaseUrls = null)
         {
             m_PackageName = packageName ?? string.Empty;
             m_Mode = mode;
@@ -49,6 +51,7 @@ namespace NextAsset.Loading
             m_PayloadProvider = payloadProvider;
             m_Settings = settings ?? LoadingSettings.Default;
             m_RemoteBaseUrl = remoteBaseUrl;
+            m_RemoteBaseUrls = remoteBaseUrls;
         }
 
         public ResourcePackage Package { get; private set; }
@@ -92,7 +95,7 @@ namespace NextAsset.Loading
 
             Package = NextAssetSystem.CreatePackage(
                 m_PackageName, m_Mode, manifest, set.ReadOnly, set.Writable, null, m_Settings,
-                m_BundleDecryptor, payloadProvider, m_RemoteBaseUrl);
+                m_BundleDecryptor, payloadProvider, m_RemoteBaseUrl, m_RemoteBaseUrls);
             SetSucceeded();
         }
     }

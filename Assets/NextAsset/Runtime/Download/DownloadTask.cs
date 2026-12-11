@@ -21,15 +21,22 @@ namespace NextAsset.Download
 
     /// <summary>
     /// 单个包文件的下载请求：逻辑包名、落盘文件名（由清单命名样式派生）、远端地址、期望哈希、期望 CRC32 与期望大小。
+    /// 可以携带一组有序地址；重试时按尝试次数轮转。
     /// </summary>
     public readonly struct DownloadRequest
     {
+        private readonly string[] m_Urls;
+
         public string BundleName { get; }
 
         /// <summary>落盘文件名；旧调用方不传时等于包名。</summary>
         public string FileName { get; }
 
-        public string Url { get; }
+        /// <summary>主地址（首次尝试用的地址）。</summary>
+        public string Url => m_Urls[0];
+
+        /// <summary>全部候选地址，主地址在下标 0。</summary>
+        public IReadOnlyList<string> Urls => m_Urls;
 
         public string FileHash { get; }
 
@@ -45,13 +52,35 @@ namespace NextAsset.Download
         }
 
         public DownloadRequest(string bundleName, string fileName, string url, string fileHash, uint fileCrc, long fileSize)
+            : this(bundleName, fileName, url == null ? null : new[] { url }, fileHash, fileCrc, fileSize)
+        {
+        }
+
+        public DownloadRequest(string bundleName, string fileName, string[] urls, string fileHash, uint fileCrc, long fileSize)
         {
             BundleName = string.IsNullOrEmpty(bundleName) ? throw new ArgumentException("包名不得为空", nameof(bundleName)) : bundleName;
             FileName = string.IsNullOrEmpty(fileName) ? BundleName : fileName;
-            Url = url ?? throw new ArgumentNullException(nameof(url));
+            if (urls == null || urls.Length == 0 || string.IsNullOrEmpty(urls[0]))
+            {
+                throw new ArgumentNullException(nameof(urls));
+            }
+
+            m_Urls = urls;
             FileHash = fileHash ?? string.Empty;
             FileCrc = fileCrc;
             FileSize = fileSize;
+        }
+
+        /// <summary>按尝试次数取地址：超出地址数时从主地址重新开始轮转。</summary>
+        public string GetUrl(int attempt)
+        {
+            if (m_Urls == null || m_Urls.Length <= 1)
+            {
+                return Url;
+            }
+
+            int index = attempt < 0 ? 0 : attempt % m_Urls.Length;
+            return m_Urls[index];
         }
     }
 
@@ -144,7 +173,7 @@ namespace NextAsset.Download
         /// <summary>落盘文件名：由清单的命名样式派生，包名只作逻辑标识。</summary>
         public string FileName => m_Request.FileName;
 
-        public string Url => m_Request.Url;
+        public string Url => m_Request.GetUrl(m_RetryAttempts);
 
         /// <summary>最终落盘路径。</summary>
         public string TargetPath => m_Request.FileName;
@@ -327,7 +356,7 @@ namespace NextAsset.Download
             }
 
             long startOffset = m_Content.Length;
-            if (m_Backend.TryStart(m_Request.Url, startOffset, out string requestId, out string error))
+            if (m_Backend.TryStart(m_Request.GetUrl(m_RetryAttempts), startOffset, out string requestId, out string error))
             {
                 m_RequestId = requestId;
                 return;
@@ -473,7 +502,7 @@ namespace NextAsset.Download
 
             m_RequestedOffset = startOffset;
             if (((IStreamingDownloadBackend)m_Backend).TryStartToFile(
-                    m_Request.Url, startOffset, m_PhysicalTempPath, out string requestId, out string error))
+                    m_Request.GetUrl(m_RetryAttempts), startOffset, m_PhysicalTempPath, out string requestId, out string error))
             {
                 m_RequestId = requestId;
                 return;

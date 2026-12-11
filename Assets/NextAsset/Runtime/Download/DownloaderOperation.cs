@@ -313,10 +313,11 @@ namespace NextAsset.Download
         {
             // 远端地址与落盘文件名都用清单派生的物理文件名，包名只作逻辑标识。
             string fileName = bundle.GetFileName(style);
+            // 地址列表按尝试次数轮转：主地址不可用时，重试自动换到下一个地址。
             var request = new DownloadRequest(
                 bundle.BundleName,
                 fileName,
-                service.GetBundleUrl(fileName),
+                service.GetBundleUrls(fileName),
                 bundle.FileHash,
                 bundle.FileCrc,
                 bundle.FileSize);
