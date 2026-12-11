@@ -432,9 +432,10 @@ namespace NextAsset.Loading
         /// <summary>
         /// 清理缓存：按范围释放内存中的包体与资源、按需删除磁盘上不再被清单引用的包体文件。
         /// </summary>
-        public ClearCacheOperation ClearCacheAsync(ECacheClearScope scope = ECacheClearScope.MemoryAndDisk)
+        /// <param name="filter">清理筛选（标签/地址）；null 或空筛选表示清理全部，与旧行为一致。</param>
+        public ClearCacheOperation ClearCacheAsync(ECacheClearScope scope = ECacheClearScope.MemoryAndDisk, CacheClearFilter filter = null)
         {
-            var operation = new ClearCacheOperation(this, scope);
+            var operation = new ClearCacheOperation(this, scope, filter);
             NextAsset.AsyncOperation.AsyncOperationSystem.Submit(operation, "clear:" + PackageName);
             return operation;
         }
@@ -453,10 +454,22 @@ namespace NextAsset.Loading
             return Cache.ReleaseAll();
         }
 
+        /// <summary>按逻辑包名释放包体（跳过仍在用的）；清理筛选走这条路径。</summary>
+        internal int ReleaseBundles(HashSet<string> bundleNames)
+        {
+            return Cache.ReleaseMatching(bundleNames);
+        }
+
         /// <summary>
         /// 当前清单引用的全部包体文件名：磁盘清理要对每个文件判一次是否在用，
         /// 逐个文件扫清单是 O(文件数 × 包体数)，一次建集后是 O(文件数 + 包体数)。
         /// </summary>
+        /// <summary>当前已加载进内存的包体文件名；磁盘清理用它避免抽走正在使用的文件。</summary>
+        internal HashSet<string> LoadedBundleFileNames()
+        {
+            return Cache.LoadedFileNames();
+        }
+
         internal HashSet<string> InUseFileNames()
         {
             var names = new HashSet<string>(StringComparer.Ordinal);

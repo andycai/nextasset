@@ -213,6 +213,49 @@ namespace NextAsset.Loading
             return released;
         }
 
+        /// <summary>当前已加载（未卸载）的包体文件名集合。</summary>
+        internal HashSet<string> LoadedFileNames()
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < m_Order.Count; i++)
+            {
+                BundleLoader loader = m_Order[i];
+                if (!loader.IsUnloaded)
+                {
+                    names.Add(loader.FileName);
+                }
+            }
+
+            return names;
+        }
+
+        /// <summary>
+        /// 按包名集合释放：与 <see cref="ReleaseAll"/> 不同，它不碰集合外的包，且跳过仍在用的项。
+        /// 用于「按标签/地址清理缓存」——在用资源被抽走会变成悬空引用。
+        /// </summary>
+        internal int ReleaseMatching(HashSet<string> bundleNames)
+        {
+            if (bundleNames == null || bundleNames.Count == 0)
+            {
+                return 0;
+            }
+
+            int released = 0;
+            for (int i = 0; i < m_Order.Count; i++)
+            {
+                BundleLoader loader = m_Order[i];
+                if (loader.IsUnloaded || loader.IsInUse || !bundleNames.Contains(loader.BundleName))
+                {
+                    continue;
+                }
+
+                Unload(loader);
+                released++;
+            }
+
+            return released;
+        }
+
         /// <summary>强制清理：无视时间窗回收全部引用计数为零的包，返回回收个数。</summary>
         public int ForceUnloadUnused()
         {
