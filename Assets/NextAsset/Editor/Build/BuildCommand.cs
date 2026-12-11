@@ -181,8 +181,15 @@ namespace NextAsset.Editor.Build
 
         private static bool TryApplyCommandLineOverrides(BuildSettings settings, out string error)
         {
+            return TryApplyCommandLineOverrides(settings, Environment.GetCommandLineArgs(), out error);
+        }
+
+        /// <summary>
+        /// 把命令行参数覆盖到设置资产上。单独暴露成可传参的入口，CI 的参数映射才能被测试钉住。
+        /// </summary>
+        public static bool TryApplyCommandLineOverrides(BuildSettings settings, string[] args, out string error)
+        {
             error = string.Empty;
-            string[] args = Environment.GetCommandLineArgs();
 
             string configPath = ReadArgument(args, "-nextAssetConfig");
             if (!string.IsNullOrEmpty(configPath))
@@ -300,6 +307,8 @@ namespace NextAsset.Editor.Build
         {
             if (Application.isBatchMode)
             {
+                // CI 只能看到日志和退出码：把退出码也写进日志，失败原因与码才能对着看。
+                Debug.Log("[NextAsset] 退出码: " + exitCode.ToString(CultureInfo.InvariantCulture));
                 EditorApplication.Exit(exitCode);
             }
         }
