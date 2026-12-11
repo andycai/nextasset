@@ -462,10 +462,17 @@ namespace NextAsset.Editor.Build
             }
 
             PackageManifest manifest = BuildManifest(collect, build, packageName, packageVersion, fileNameStyle);
-            byte[] manifestBytes = ManifestSerializer.ToBytes(manifest);
+            byte[] plainManifestBytes = ManifestSerializer.ToBytes(manifest);
+            // 包级哈希算的是明文载荷：加密只是传输层包装，哈希必须与加密开关无关。
+            if (!ManifestHash.TryCompute(plainManifestBytes, out string manifestHash, out string hashError))
+            {
+                throw new System.InvalidOperationException("清单哈希无法计算：" + hashError);
+            }
+
+            byte[] manifestBytes = plainManifestBytes;
             if (encryptor != null)
             {
-                manifestBytes = encryptor.Encrypt(manifestBytes);
+                manifestBytes = encryptor.Encrypt(plainManifestBytes);
             }
             File.WriteAllBytes(
                 Path.Combine(outputDirectory, PackageFileNaming.GetManifestBinaryFileName(packageName, packageVersion)),
@@ -481,10 +488,11 @@ namespace NextAsset.Editor.Build
                 Path.Combine(outputDirectory, PackageFileNaming.GetPackageVersionFileName(packageName)),
                 packageVersion);
 
-            // 包级哈希是清单二进制自身的 CRC32，供远端版本校验；逐包哈希只存在清单里。
+            // 包级哈希是清单载荷（不含尾部 CRC32）的 CRC32，供远端版本校验；逐包哈希只存在清单里。
+            // 不能用 CRC32.Compute(manifestBytes)：CRC32(payload || crc32(payload)) 是常数，任何清单都相同。
             PackageVersionFile.WriteHash(
                 Path.Combine(outputDirectory, PackageFileNaming.GetPackageHashFileName(packageName, packageVersion)),
-                CRC32.Compute(manifestBytes).ToString("x8"));
+                manifestHash);
         }
     }
 }

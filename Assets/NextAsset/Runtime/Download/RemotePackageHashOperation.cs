@@ -49,13 +49,13 @@ namespace NextAsset.Download
             string hash = Encoding.UTF8.GetString(data).Trim().ToLowerInvariant();
             if (hash.Length == 0)
             {
-                SetFailed("包哈希响应为空");
+                ScheduleRetry("包哈希响应为空");
                 return;
             }
 
             if (!IsHex(hash))
             {
-                SetFailed("包哈希格式不合法：" + hash);
+                ScheduleRetry("包哈希格式不合法：" + hash);
                 return;
             }
 

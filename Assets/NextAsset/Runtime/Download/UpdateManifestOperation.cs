@@ -56,18 +56,43 @@ namespace NextAsset.Download
 
         protected override void OnCompleted(byte[] data)
         {
-            ActualHash = NextAsset.Utility.CRC32.Compute(data).ToString("x8");
-            if (!string.IsNullOrEmpty(ExpectedHash)
-                && !string.Equals(ActualHash, ExpectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+            ActualHash = string.Empty;
+            ManifestReadOptions options = BuildReadOptions();
+
+            // 清单可能被加密：哈希与解析都针对明文，远端 `.hash` 也是按明文载荷算的。
+            byte[] plain = data;
+            if (options.Decrypt)
             {
-                // 哈希不符时连解析都不做：内容不可信的清单没有解析价值，更不该落地。
-                SetFailed("清单哈希不符：期望 " + ExpectedHash + "，实际 " + ActualHash);
+                string decryptError = null;
+                if (options.Decryptor == null
+                    || !options.Decryptor.TryDecrypt(data, options.PackageName, out plain, out decryptError)
+                    || plain == null)
+                {
+                    ScheduleRetry("解密失败：" + (decryptError ?? "解密器未返回明文"));
+                    return;
+                }
+            }
+
+            if (!ManifestHash.TryCompute(plain, out string payloadHash, out string hashError))
+            {
+                // 连「载荷 + 尾部 CRC」都解不开：这份内容不可能是可用的清单，换地址重试。
+                ScheduleRetry("清单封装不可解析：" + hashError);
                 return;
             }
 
-            if (!ManifestDeserializer.TryRead(data, BuildReadOptions(), out PackageManifest manifest, out string readError))
+            ActualHash = payloadHash;
+            if (!string.IsNullOrEmpty(ExpectedHash)
+                && !string.Equals(ActualHash, ExpectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                SetFailed(readError);
+                // 哈希不符时连解析都不做：内容不可信的清单没有解析价值，更不该落地；换下一条地址再试。
+                ScheduleRetry("清单哈希不符：期望 " + ExpectedHash + "，实际 " + ActualHash);
+                return;
+            }
+
+            if (!ManifestDeserializer.TryRead(data, options, out PackageManifest manifest, out string readError))
+            {
+                // 解析失败同样可能是主站给了另一份坏内容，换地址重试；换完仍坏才判失败。
+                ScheduleRetry(readError);
                 return;
             }
 

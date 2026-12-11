@@ -194,7 +194,10 @@ namespace NextAsset.Download.Online
 
         private string ManifestHash()
         {
-            return CRC32.Compute(m_ManifestBytes).ToString("x8");
+            // 与构建端同口径：哈希覆盖清单载荷，不含尾部 CRC32（整份文件的 CRC32 是常数）。
+            return NextAsset.Manifest.ManifestHash.TryCompute(m_ManifestBytes, out string hash, out _)
+                ? hash
+                : string.Empty;
         }
 
         /// <summary>

@@ -13,10 +13,10 @@ namespace NextAsset.Download.Tests
     [TestFixture]
     public class ManifestHashTests
     {
-        private static byte[] ManifestBytes()
+        private static byte[] ManifestBytes(string version = "1.0.0")
         {
             var manifest = new PackageManifest(
-                PackageManifest.CurrentFormatVersion, "core", "1.0.0",
+                PackageManifest.CurrentFormatVersion, "core", version,
                 new[] { new AssetEntry("a", 0, "a", new int[0]) },
                 new[] { new BundleEntry("bundle-a", "h", 1u, 4L, new[] { "a" }, new[] { "base" }) });
             return ManifestSerializer.ToBytes(manifest);
@@ -32,7 +32,7 @@ namespace NextAsset.Download.Tests
         public void MatchingHash_PersistsManifest()
         {
             byte[] bytes = ManifestBytes();
-            string hash = CRC32.Compute(bytes).ToString("x8");
+            string hash = PayloadHash(bytes);
             var writable = new MemoryFileAccess();
             var backend = new FakeDownloadBackend(bytes);
 
@@ -57,7 +57,9 @@ namespace NextAsset.Download.Tests
             var writable = new MemoryFileAccess();
             var backend = new FakeDownloadBackend(bytes);
 
-            var operation = new UpdateManifestOperation(Service(), "1.0.0", backend, writable)
+            var operation = new UpdateManifestOperation(
+                Service(), "1.0.0", backend, writable,
+                maxRetries: 0, backoffSeconds: new[] { 0.0 })
             {
                 ExpectedHash = "deadbeef",
             };
@@ -75,7 +77,7 @@ namespace NextAsset.Download.Tests
         public void HashComparison_IsCaseInsensitive()
         {
             byte[] bytes = ManifestBytes();
-            string hash = CRC32.Compute(bytes).ToString("X8");
+            string hash = PayloadHash(bytes).ToUpperInvariant();
             var writable = new MemoryFileAccess();
             var backend = new FakeDownloadBackend(bytes);
 
@@ -110,12 +112,33 @@ namespace NextAsset.Download.Tests
         public void RemoteHashOperation_RejectsNonHexPayload()
         {
             var backend = new FakeDownloadBackend(System.Text.Encoding.UTF8.GetBytes("not-a-hash"));
-            var operation = new RemotePackageHashOperation(Service(), "1.0.0", backend);
+            var operation = new RemotePackageHashOperation(
+                Service(), "1.0.0", backend, maxRetries: 0, backoffSeconds: new[] { 0.0 });
             operation.Begin();
             Drive(operation);
 
             Assert.IsTrue(operation.IsFailed);
             StringAssert.Contains("格式不合法", operation.Error);
+        }
+
+        // 回归：整份清单文件（载荷 + 尾部 CRC32）的 CRC32 恒为 0x2144DF1C，不能拿来当内容哈希；
+        // 包级哈希必须覆盖载荷本身，否则任何清单都能通过校验。
+        [Test]
+        public void WholeFileCrc_IsConstant_SoPayloadHashDiffers()
+        {
+            byte[] first = ManifestBytes();
+            byte[] second = ManifestBytes("0.9.0");
+
+            Assert.AreEqual(0x2144DF1Cu, NextAsset.Utility.CRC32.Compute(first), "整份文件的 CRC32 是常数");
+            Assert.AreEqual(NextAsset.Utility.CRC32.Compute(first), NextAsset.Utility.CRC32.Compute(second));
+
+            Assert.AreNotEqual(PayloadHash(first), PayloadHash(second), "载荷哈希必须能区分不同清单");
+        }
+
+        private static string PayloadHash(byte[] manifestBytes)
+        {
+            Assert.IsTrue(NextAsset.Manifest.ManifestHash.TryCompute(manifestBytes, out string hash, out string error), error);
+            return hash;
         }
 
         private static void Drive(AsyncOperation.AsyncOperationBase operation, int maxTicks = 200)

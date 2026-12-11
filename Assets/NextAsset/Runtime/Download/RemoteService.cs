@@ -124,8 +124,10 @@ namespace NextAsset.Download
     /// 版本号与清单两个原语共用同一生命周期，差异只在地址与完成后的处理。
     /// </summary>
     /// <remarks>
-    /// 只重试传输层失败（发起、查询、后端报告失败、停滞超时）；响应体解析失败不重试——
-    /// 内容不对时重试同一个地址只会得到同一份坏内容，应把错误交给调用方。
+    /// 传输层失败（发起、查询、后端报告失败、停滞超时）与地址相关的内容失败（空响应、哈希不符、
+    /// 格式不合法）走同一条重试路径：每次尝试换下一条地址，次数耗尽才判失败。
+    /// 单地址时换地址退化成重试同一地址——内容坏则照样坏，只是多花几次退避。
+    /// 本地写入失败属于环境问题，换地址无用，直接交给调用方。
     /// </remarks>
     public abstract class RemoteRequestOperation : AsyncOperationBase
     {
@@ -291,8 +293,12 @@ namespace NextAsset.Download
             }
         }
 
-        /// <summary>传输层失败后安排下一次尝试；次数耗尽才把操作判失败。</summary>
-        private void ScheduleRetry(string error)
+        /// <summary>
+        /// 本次尝试失败后安排下一次尝试；次数耗尽才把操作判失败。
+        /// 传输层失败与内容校验失败都走这里：多地址时下一次尝试会落到备用地址，
+        /// 主站返回 200 但内容损坏（旧版本、截断、占位文件）也能靠换地址恢复。
+        /// </summary>
+        protected void ScheduleRetry(string error)
         {
             if (m_Attempt >= m_MaxRetries)
             {
@@ -346,7 +352,7 @@ namespace NextAsset.Download
             string version = Encoding.UTF8.GetString(data).Trim();
             if (version.Length == 0)
             {
-                SetFailed("版本响应为空");
+                ScheduleRetry("版本响应为空");
                 return;
             }
 

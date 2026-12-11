@@ -199,6 +199,84 @@ namespace NextAsset.Download.Tests
                 "单地址时每次重试都是同一个地址");
         }
 
+        // AC-6：主地址回 HTTP 200 但内容坏（空响应）时，内容校验失败必须轮到下一条地址，而不是当场终结。
+        [Test]
+        public void AC6_VersionContentFailure_RotatesToNextAddress()
+        {
+            double now = 0;
+            byte[] good = System.Text.Encoding.UTF8.GetBytes("1.0.0");
+            var backend = new FakeDownloadBackend(
+                url => url.StartsWith("http://main/", StringComparison.Ordinal) ? Array.Empty<byte>() : good);
+            var service = new RemoteService(new[] { "http://main", "http://backup" }, "core");
+            var operation = new RemoteVersionOperation(
+                service, backend, maxRetries: 2, stallTimeoutSeconds: 5, timeProvider: () => now);
+
+            operation.Begin();
+            for (int i = 0; i < 40 && !operation.IsDone; i++)
+            {
+                now += 1;
+                operation.Tick();
+            }
+
+            Assert.IsTrue(operation.IsSucceeded, operation.Error);
+            Assert.AreEqual("1.0.0", operation.Version);
+            Assert.AreEqual(2, backend.RequestedUrls.Count, "内容失败也要消耗一次尝试");
+            StringAssert.StartsWith("http://backup/", backend.RequestedUrls[1], "内容失败后必须换到备用地址");
+        }
+
+        // AC-7：主地址给的是旧清单（哈希不符）时，同样换备用地址，并且只有正确内容才落地。
+        [Test]
+        public void AC7_ManifestHashMismatch_RotatesToNextAddress()
+        {
+            double now = 0;
+            byte[] good = ManifestBytes();
+            byte[] stale = ManifestBytes("0.9.0");
+            var backend = new FakeDownloadBackend(
+                url => url.StartsWith("http://main/", StringComparison.Ordinal) ? stale : good);
+            var service = new RemoteService(new[] { "http://main", "http://backup" }, "core");
+            var writable = new MemoryFileAccess();
+            var operation = new UpdateManifestOperation(
+                service, "1.0.0", backend, writable,
+                maxRetries: 2, backoffSeconds: new[] { 0.0, 0.0 }, stallTimeoutSeconds: 5, timeProvider: () => now)
+            {
+                ExpectedHash = PayloadHashOf(good),
+            };
+
+            operation.Begin();
+            for (int i = 0; i < 40 && !operation.IsDone; i++)
+            {
+                now += 1;
+                operation.Tick();
+            }
+            Assert.IsTrue(operation.IsSucceeded, operation.Error);
+            Assert.AreEqual("1.0.0", operation.Manifest.PackageVersion);
+            Assert.AreEqual(2, backend.RequestedUrls.Count, "哈希不符要消耗一次尝试");
+            StringAssert.StartsWith("http://backup/", backend.RequestedUrls[1]);
+        }
+
+        private static string PayloadHashOf(byte[] manifestBytes)
+        {
+            Assert.IsTrue(NextAsset.Manifest.ManifestHash.TryCompute(manifestBytes, out string hash, out string error), error);
+            return hash;
+        }
+
+        private static byte[] Flipped(byte[] source, int index)
+        {
+            var copy = (byte[])source.Clone();
+            copy[index] ^= 0xFF;
+            return copy;
+        }
+
+        // 清单夹具：与 ManifestHashTests 同一份最小清单，版本可替换。
+        private static byte[] ManifestBytes(string version = "1.0.0")
+        {
+            var manifest = new NextAsset.Manifest.PackageManifest(
+                NextAsset.Manifest.PackageManifest.CurrentFormatVersion, "core", version,
+                new[] { new NextAsset.Manifest.AssetEntry("a", 0, "a", new int[0]) },
+                new[] { new NextAsset.Manifest.BundleEntry("bundle-a", "h", 1u, 4L, new[] { "a" }, new[] { "base" }) });
+            return NextAsset.Manifest.ManifestSerializer.ToBytes(manifest);
+        }
+
         // AC-5：DownloadRequest 只给单个地址的旧构造仍然给出同一地址，且 GetUrl 不越界。
         [Test]
         public void AC5_LegacyRequestConstructor_ExposesSingleUrl()
