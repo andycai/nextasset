@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using NextAsset.Editor.Collector;
+using NextAsset.Editor.Tools;
 using NextAsset.Manifest;
 using UnityEditor;
 using UnityEngine;
@@ -44,6 +45,14 @@ namespace NextAsset.Editor.Build
             if (!TryApplyCommandLineOverrides(settings, out string overrideError))
             {
                 Fail(overrideError);
+                return;
+            }
+
+            // -nextAssetCompare <旧版本目录>：只对比、不构建，供 CI 在发版前估算下载量。
+            string compareDirectory = ReadArgument(Environment.GetCommandLineArgs(), "-nextAssetCompare");
+            if (!string.IsNullOrEmpty(compareDirectory))
+            {
+                CompareAndExit(settings, compareDirectory);
                 return;
             }
 
@@ -111,6 +120,35 @@ namespace NextAsset.Editor.Build
             }
 
             Debug.Log("[NextAsset] 全部构建完成: " + succeeded + " 个包");
+            Exit(0);
+        }
+
+        private static void CompareAndExit(BuildSettings settings, string oldDirectory)
+        {
+            string newDirectory = ReadArgument(Environment.GetCommandLineArgs(), "-nextAssetOutput");
+            if (string.IsNullOrEmpty(newDirectory))
+            {
+                newDirectory = settings.ResolveOutputDirectory();
+            }
+
+            PackageComparisonResult result = PackageComparator.CompareDirectories(
+                oldDirectory, newDirectory, settings.PackageName);
+            if (!result.Success)
+            {
+                Fail("补丁包对比失败: " + result.Error);
+                return;
+            }
+
+            Debug.Log("[NextAsset] 补丁包对比: " + result.Summary());
+            for (int i = 0; i < result.Changes.Count; i++)
+            {
+                BundleChange change = result.Changes[i];
+                Debug.Log("[NextAsset] 对比 " + change.Change
+                    + " " + change.BundleName
+                    + " old=" + change.OldSize
+                    + " new=" + change.NewSize);
+            }
+
             Exit(0);
         }
 
