@@ -5,7 +5,8 @@
         "NextAsset.Runtime",
         "NextAsset.Loading.Editor.Tests",
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "NextAsset.DiagnosticsPlayer.Editor"
     ],
     "includePlatforms": [
         "Editor"

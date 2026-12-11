@@ -1,0 +1,19 @@
+{
+    "name": "NextAsset.DiagnosticsPlayer.Editor",
+    "rootNamespace": "NextAsset.DiagnosticsPlayer.Editor",
+    "references": [
+        "NextAsset.DiagnosticsPlayer",
+        "NextAsset.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

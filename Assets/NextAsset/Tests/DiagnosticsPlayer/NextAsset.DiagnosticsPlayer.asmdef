@@ -1,0 +1,16 @@
+{
+    "name": "NextAsset.DiagnosticsPlayer",
+    "rootNamespace": "NextAsset.DiagnosticsPlayer",
+    "references": [
+        "NextAsset.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

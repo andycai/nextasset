@@ -72,5 +72,9 @@ crashlytics-build.properties
 .workbuddy/
 Assets/NextAsset/Tests/PlayerBench/Generated/
 Assets/NextAsset/Tests/PlayerBench/Generated.meta
+Assets/NextAsset/Tests/DiagnosticsPlayer/Generated/
+Assets/NextAsset/Tests/DiagnosticsPlayer/Generated.meta
+Assets/NextAsset/Tests/DiagnosticsPlayer/Resources/SmokeVariants.shadervariants
+Assets/NextAsset/Tests/DiagnosticsPlayer/Resources/SmokeVariants.shadervariants.meta
 Builds/
 /.mozi/artifacts/
