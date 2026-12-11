@@ -91,6 +91,34 @@ namespace NextAsset.Loading
 
         internal IAssetEngine Engine => m_Engine;
 
+        /// <summary>寻址键是否可解析；包销毁后恒为 false。</summary>
+        public bool IsLocationValid(string address)
+        {
+            return !m_Destroyed && TryResolveEntry(address, out _, out _, out _);
+        }
+
+        /// <summary>查询寻址键对应的资源与所属包体；失败返回 <see cref="AssetInfo.IsValid"/> 为 false 的实例。</summary>
+        public AssetInfo GetAssetInfo(string address)
+        {
+            if (!IsLocationValid(address)
+                || !TryResolveEntry(address, out AssetEntry entry, out BundleEntry bundle, out _))
+            {
+                return default;
+            }
+
+            return new AssetInfo(address, entry.AssetPath, entry.AssetName, bundle.BundleName, entry.BundleIndex);
+        }
+
+        /// <summary>包级详情；清单未就绪时规模为 0。</summary>
+        public PackageDetails GetPackageDetails()
+        {
+            return new PackageDetails(
+                PackageName,
+                Manifest == null ? string.Empty : Manifest.PackageVersion,
+                Manifest == null ? 0 : Manifest.Assets.Count,
+                Manifest == null ? 0 : Manifest.Bundles.Count);
+        }
+
         /// <summary>把寻址键解析为资源条目与所属包条目。</summary>
         internal bool TryResolveEntry(string address, out AssetEntry entry, out BundleEntry bundle, out string error)
         {
