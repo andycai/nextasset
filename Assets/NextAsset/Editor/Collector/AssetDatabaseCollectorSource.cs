@@ -28,6 +28,17 @@ namespace NextAsset.Editor.Collector
         public IReadOnlyList<string> FindAssets(string folderOrPattern)
         {
             var result = new List<string>();
+            // 收集路径允许是单个资源文件：AssetDatabase.FindAssets 的目录参数传文件时返回空，
+            // 必须先文件命中再回退到目录/通配路径，否则「一个变体集合一个收集组」永远收集不到资源。
+            string singleAsset = PathUtility.Normalize(folderOrPattern);
+            if (!string.IsNullOrEmpty(singleAsset)
+                && CollectorAssetFilter.IsPackableAsset(singleAsset)
+                && File.Exists(Path.Combine(m_ProjectRoot, singleAsset)))
+            {
+                result.Add(singleAsset);
+                return result;
+            }
+
             string root = CollectorRule.GetCollectRoot(folderOrPattern);
             if (string.IsNullOrEmpty(root) || !root.StartsWith("Assets", StringComparison.Ordinal))
             {
