@@ -50,3 +50,50 @@
 推荐顺序：#2（小、真实生产风险）→ #1（编辑器最大缺口）→ #3 → #4；#5 单独立项。
 
 确认选项：`全部执行` / `执行 #1 #2 #3 #4`（推荐）/ `只做低风险`（#2 #4 #6 #8）/ `不执行`。
+
+---
+
+## 执行结果（确认项：全部执行，分支 `yoo-parity`，基线 `main@71f050f`）
+
+| 项 | 状态 | 提交 | 验证 |
+| --- | --- | --- | --- |
+| #1 Debugger 远端真机采样 | 已做 + 真机冒烟 | `8cc06b1`、`93203ff` | EditMode 往返用例通过；播放器冒烟 `ok: true`（`platform=OSXPlayer editor=False`） |
+| #2 远端多地址回退 | 已做 | `9e454c9` | `RemoteFallbackTests` 通过（第 0 次主地址、第 1 次备用地址；单地址不变） |
+| #3 着色器变体收集器 | 已做 | `706800b`、`e2ebd75`、`93203ff` | 收集用例通过；生成目录不残留；冒烟 `variants=1 api=Metal` |
+| #4 补丁包对比器 | 已做 | `c38af54`、`ae5458f` | 两份固定清单的增/删/改与字节断言通过；结果可导出 JSON |
+| #5 同步加载 | 已做 | `ac0d89e` | 本地来源同步返回即完成、下载来源明确失败 |
+| #6 收集规则（组启用 / 资源过滤） | 已做 | `faa0ca1`、`cc4a1a2` | 规则注册与旧配置兼容用例通过；构建命令退出码进日志 |
+| #7 内置资源解压/导入 | **未做** | — | 需产品侧先定「哪些内置资源进首包再解出来」，无场景则无可判定判据 |
+| #8 缓存清理筛选 | 已做 | `8003673` | 按标签/地址筛选删除用例通过 |
+| #9 资源查询门面 | 已做（GUID 不做） | `6d8c039` | `AssetQueryTests` 4/4；销毁后一律无效 |
+
+### 收尾提交
+
+- `6060d47` 记录同步加载、查询门面、收集规则三处契约与四条否决（agent note）。
+- `0ceda9c`、`efb0652`：URP 画质资产 schema 升到 v11；真实构建用例前后快照还原，回归不再脏工作树。
+- `ab53302`：Burst AOT 设置随工具链升到版本 4。
+- `93203ff`：播放器真机冒烟（`Assets/NextAsset/Tests/DiagnosticsPlayer/`，`-testFilter NextAsset.Diagnostics.Tests.PlayerSmokeTests`，`[Explicit]`）。
+
+### 验证证据（实测）
+
+```bash
+Unity -batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode -testResults /tmp/final.xml -logFile /tmp/final.log
+# total 431 passed 424 failed 0 skipped 7
+
+Unity -batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode \
+  -testFilter NextAsset.Diagnostics.Tests.PlayerSmokeTests -testResults /tmp/psmoke3.xml
+# total 1 passed 1 failed 0
+# Builds/DiagnosticsSmoke/smoke-result.json: {"ok": true, ..."variants=1 api=Metal"}
+
+python3 Tools/ci/check_csproj_sync.py
+# OK: 2827 个已登记文件覆盖 Assets/ 下全部 .cs
+
+git status --short
+# （空）
+```
+
+### 遗留缺口
+
+- `-executeMethod ... -quit` 在本机稳定卡在 `[Package Manager] UpmClient::Connect -- Could not connect to IPC stream ... after 30.0 seconds`，冒烟因此走 `-runTests` 通道；CI 若要直连 `-executeMethod` 需另查 UPM 端口占用（`推断`）。
+- 真机画面颜色/材质正确性只做到 API 级（`Shader.Find` + `isSupported` + 变体集合非空），肉眼核对仍需人工（`推断`）。
+- 冒烟目前只覆盖 macOS，且按 `.app/Contents/MacOS` 解析可执行文件（`实测`）。
