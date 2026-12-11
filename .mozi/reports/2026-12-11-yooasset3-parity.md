@@ -109,7 +109,7 @@ git status --short
 | F1 内容级失败不回退 | 版本空响应 / 清单哈希不符 / 清单解析失败 / 包哈希非十六进制全部改走换地址重试 | `1595f67` |
 | — 清单哈希恒等式 | **新发现**：`CRC32(payload‖crc32(payload)) ≡ 0x2144DF1C`，原比对对任何清单都通过；改为对载荷取 CRC32，构建与运行期同口径，并加回归用例 | `1595f67` |
 | F2 注销匹配不到 | `PlayerConnection` 注册拿到的 `UnityAction` 存进字典，注销复用同一实例 | `6d89931` |
-| F5 损坏清单当裸清单 | 仅当首字段等于当前格式版本才允许降级未校验读取；补两条用例 | `889c699` |
+| F5 损坏清单当裸清单 | 先按「首字段等于当前格式版本」加守卫；审查证明该判定恒为真，改为**彻底删除未校验读取降级**，`TryLoadManifest` 只保留完整性校验一条路径（`23c2cd4`） | `889c699` → `23c2cd4` |
 | F8 注释被抢走 | 说明归位到 `InUseFileNames()` | `2661180` |
 
 ### 记录未改的
@@ -130,3 +130,30 @@ Unity -batchmode -nographics -projectPath <worktree> -runTests -testPlatform Edi
 ```
 
 修复过程中自身踩到的两个坑，已固化进用例而不是只写在文档里：`Drive` 用真实时钟，退避没走完就到不了终态（用例改传 `backoffSeconds: new[]{0.0}`）；哈希用例原先用整份文件 CRC 当期望值，正是恒等式让它“通过”。
+
+## 第三轮处置（审查 C 于 `2245aad..6369ef7`）
+
+第三轮独立验收 `B`（worktree `.worktrees/verify-6369ef7`）结论 PASS；审查 `C` 结论 OK with notes，留下两处 P2 与五处 P3，本轮全部处置。
+
+| 编号 | 问题 | 处置 | 提交 |
+| --- | --- | --- | --- |
+| P2-1 | `USAGE.md` 两处仍写「落盘清单二进制的 CRC32」 | 统一为「清单载荷（不含尾部 CRC32）的 CRC32」 | `d35173e` |
+| P2-2 | 手册缺 `NextAsset/补丁包对比` 与 `-nextAssetCompare` | 菜单表、CLI 参数表各补一行 | `d35173e` |
+| P3-1 | 非完整性错误也被套「完整性校验: 」前缀 | 去掉该前缀，保留反序列化器原文（完整性失败本身自带前缀） | `5425299` |
+| P3-2 | 加密清单失败无下一步 | 提示追加「关闭 `ManifestEncryptorName` 后用明文包根对比」 | `5425299` |
+| P3-3 | `CollectorTests` 期望值自指 | 测试内独立算 `CRC32.Compute(manifestBytes[0..^4])` | `5425299` |
+| P3-4 | `Encryption.cs` 注释与实际相反 | 改为「按加密前明文载荷计算」 | `5425299` |
+| P3-5 | 缺少对比器决策记录 | 新增 `docs/mozi/agent-notes/implemented/bug-fix/2026-12-11-comparator-requires-verifiable-manifest.md` | `5e45d61` |
+
+### 第三轮证据（实测）
+
+```bash
+/Applications/Unity/Unity.app/Contents/MacOS/Unity -batchmode -nographics \
+  -projectPath <worktree> -runTests -testPlatform EditMode -testResults /tmp/ny-full3.xml
+# total 435 passed 428 failed 0 skipped 7；grep -c "error CS" = 0
+```
+
+### 第三轮复验的补充结论（实测）
+
+- `NextAsset.PackageComparator.Tests` **不是**可用的过滤名：asmdef 名与命名空间不一致，真实命名空间是 `NextAsset.Editor.Tools.Tests`；按 asmdef 名过滤会 0 命中并“通过”。
+- 「载荷篡改 + 尾部 CRC 重算对齐」会被接受是 CRC32 的固有性质，不是本次回归；抗恶意替换依赖 `.hash`，而它同样是 CRC32、不是签名。
