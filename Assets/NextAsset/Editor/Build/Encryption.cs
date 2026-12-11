@@ -18,7 +18,7 @@ namespace NextAsset.Editor.Build
 
     /// <summary>
     /// 清单加密器：输入清单明文字节，输出落盘用的密文。
-    /// 与运行期的 IManifestDecryptor 成对使用；清单哈希按密文计算，与远端校验口径一致。
+    /// 与运行期的 IManifestDecryptor 成对使用；清单哈希按加密前的明文载荷计算，运行期解密后用同一口径校验。
     /// </summary>
     public interface IManifestEncryptor
     {

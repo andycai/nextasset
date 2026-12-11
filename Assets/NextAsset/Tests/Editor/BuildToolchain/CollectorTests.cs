@@ -261,9 +261,9 @@ namespace NextAsset.BuildToolchain.Tests
             Assert.IsTrue(File.Exists(hashPath));
 
             // 包哈希必须覆盖清单载荷：整份文件的 CRC32 是常数 0x2144DF1C，那样任何清单都能通过校验。
-            Assert.IsTrue(
-                NextAsset.Manifest.ManifestHash.TryCompute(manifestBytes, out string expectedHash, out string hashError),
-                hashError);
+            // 期望值在测试内独立计算（载荷 = 去掉尾部 4 字节 CRC），不复用被测实现。
+            Assert.Greater(manifestBytes.Length, 4);
+            string expectedHash = CRC32.Compute(manifestBytes, 0, manifestBytes.Length - 4).ToString("x8");
             Assert.AreEqual(expectedHash, File.ReadAllText(hashPath).Trim());
             Assert.AreNotEqual("2144df1c", expectedHash, "整份文件的 CRC32 是常数，不能当内容哈希");
             Assert.IsFalse(File.Exists(Path.Combine(
