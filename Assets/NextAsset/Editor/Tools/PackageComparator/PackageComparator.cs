@@ -62,6 +62,97 @@ namespace NextAsset.Editor.Tools
                 + " / 总体积 " + FormatBytes(OldTotalBytes) + " -> " + FormatBytes(NewTotalBytes);
         }
 
+        /// <summary>
+        /// 紧凑 JSON：CI 产物与工单粘贴共用一份机器可读结果，不引入序列化依赖。
+        /// </summary>
+        public string ToJson()
+        {
+            var builder = new System.Text.StringBuilder(256);
+            builder.Append('{');
+            AppendField(builder, "success", Success ? "true" : "false");
+            builder.Append(',');
+            AppendField(builder, "error", Quote(Error));
+            builder.Append(',');
+            AppendField(builder, "oldVersion", Quote(OldVersion));
+            builder.Append(',');
+            AppendField(builder, "newVersion", Quote(NewVersion));
+            builder.Append(',');
+            AppendField(builder, "oldTotalBytes", OldTotalBytes.ToString(CultureInfo.InvariantCulture));
+            builder.Append(',');
+            AppendField(builder, "newTotalBytes", NewTotalBytes.ToString(CultureInfo.InvariantCulture));
+            builder.Append(',');
+            AppendField(builder, "downloadBytes", DownloadBytes.ToString(CultureInfo.InvariantCulture));
+            builder.Append(',');
+            AppendField(builder, "addedCount", AddedCount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(',');
+            AppendField(builder, "changedCount", ChangedCount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(',');
+            AppendField(builder, "removedCount", RemovedCount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(",\"changes\":[");
+            for (int i = 0; i < Changes.Count; i++)
+            {
+                BundleChange change = Changes[i];
+                if (i > 0)
+                {
+                    builder.Append(',');
+                }
+
+                builder.Append('{');
+                AppendField(builder, "bundleName", Quote(change.BundleName));
+                builder.Append(',');
+                AppendField(builder, "change", Quote(ChangeName(change.Change)));
+                builder.Append(',');
+                AppendField(builder, "oldSize", change.OldSize.ToString(CultureInfo.InvariantCulture));
+                builder.Append(',');
+                AppendField(builder, "newSize", change.NewSize.ToString(CultureInfo.InvariantCulture));
+                builder.Append(',');
+                AppendField(builder, "downloadBytes", change.DownloadBytes.ToString(CultureInfo.InvariantCulture));
+                builder.Append('}');
+            }
+
+            builder.Append("]}");
+            return builder.ToString();
+        }
+
+        private static void AppendField(System.Text.StringBuilder builder, string name, string rawValue)
+        {
+            builder.Append('"').Append(name).Append("\":").Append(rawValue);
+        }
+
+        private static string ChangeName(EBundleChange change)
+        {
+            return change == EBundleChange.Added ? "added"
+                : change == EBundleChange.Changed ? "changed"
+                : "removed";
+        }
+
+        private static string Quote(string value)
+        {
+            if (value == null)
+            {
+                return "null";
+            }
+
+            var builder = new System.Text.StringBuilder(value.Length + 8);
+            builder.Append('"');
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                switch (c)
+                {
+                    case '"': builder.Append("\\\""); break;
+                    case '\\': builder.Append("\\\\"); break;
+                    case '\n': builder.Append("\\n"); break;
+                    case '\r': builder.Append("\\r"); break;
+                    case '\t': builder.Append("\\t"); break;
+                    default: builder.Append(c); break;
+                }
+            }
+
+            builder.Append('"');
+            return builder.ToString();
+        }
+
         public static string FormatBytes(long bytes)
         {
             if (bytes < 1024)

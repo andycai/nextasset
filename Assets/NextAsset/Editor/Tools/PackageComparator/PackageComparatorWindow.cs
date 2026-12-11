@@ -93,6 +93,12 @@ namespace NextAsset.Editor.Tools
             }
 
             EditorGUILayout.HelpBox(m_Result.Summary(), MessageType.Info);
+            if (GUILayout.Button("复制 JSON"))
+            {
+                EditorGUIUtility.systemCopyBuffer = m_Result.ToJson();
+                Debug.Log("[NextAsset] 对比结果已复制到剪贴板");
+            }
+
             EditorGUILayout.LabelField("包体", EditorStyles.boldLabel);
             EditorGUILayout.LabelField("状态  包名", "旧体积  新体积  下载");
             for (int i = 0; i < m_Result.Changes.Count; i++)
