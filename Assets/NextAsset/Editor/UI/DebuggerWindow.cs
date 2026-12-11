@@ -22,6 +22,7 @@ namespace NextAsset.Editor
         }
 
         private readonly VirtualListState m_BundleList = new VirtualListState(300f);
+        private readonly DebuggerRemotePanel m_Remote = new DebuggerRemotePanel();
         private readonly List<ResourcePackage> m_Packages = new List<ResourcePackage>();
         private readonly List<string> m_PackageNames = new List<string>();
         private readonly List<BundleDump> m_Bundles = new List<BundleDump>();
@@ -60,6 +61,7 @@ namespace NextAsset.Editor
 
         private void OnGUI()
         {
+            m_Remote.Draw();
             DrawToolbar();
             if (m_Package == null)
             {

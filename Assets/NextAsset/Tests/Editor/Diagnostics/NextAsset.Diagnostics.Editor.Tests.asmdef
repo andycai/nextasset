@@ -1,0 +1,25 @@
+{
+    "name": "NextAsset.Diagnostics.Editor.Tests",
+    "rootNamespace": "NextAsset.Diagnostics.Tests",
+    "references": [
+        "NextAsset.Runtime",
+        "NextAsset.Loading.Editor.Tests",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

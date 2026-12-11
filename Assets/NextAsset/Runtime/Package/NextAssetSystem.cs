@@ -281,6 +281,8 @@ namespace NextAsset.Loading
         /// <summary>自动驱动与手动驱动共用的推进实现；两条路都不该再走一次警告判定。</summary>
         private static void TickCore()
         {
+            // 诊断采样通道按需安装：编辑模式没有 PlayerConnection，安装会被自身跳过。
+            NextAsset.Diagnostics.DiagnosticRelay.EnsureInstalled();
             CopyPackagesToBuffer();
             for (int i = 0; i < s_TickBuffer.Count; i++)
             {
